@@ -2,7 +2,7 @@
 // (see game-harness.mjs). Run with `npm run test:browser`.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { missions, defaults, program } from '../../public/missions.js';
+import { missions, defaults, program } from '../../public/quests/missions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -126,16 +126,12 @@ test(
     await page.locator('[data-community-building="dojo"]').click();
     if (await page.locator('#closeModal').isVisible()) await page.locator('#closeModal').click();
     // Models load in the background once the dojo's people are first drawn.
-    const deadline = Date.now() + 60000;
-    while (models.size < 6 && Date.now() < deadline) await page.waitForTimeout(250);
-    assert.deepEqual([...models].sort(), [
-      'Adam',
-      'Bryce',
-      'Jody',
-      'Kate',
-      'Shannon',
-      'animations',
-    ]);
+    // (Others may too: the technician's, and those that lend passers-by their clothes.)
+    const deadline = Date.now() + 60000,
+      wanted = ['Adam', 'Bryce', 'Jody', 'Kate', 'Shannon', 'animations'],
+      missing = () => wanted.filter((name) => !models.has(name));
+    while (missing().length && Date.now() < deadline) await page.waitForTimeout(250);
+    assert.deepEqual(missing(), []);
     await settle(page);
     assert.deepEqual(errors, []);
   },
@@ -168,6 +164,22 @@ test('every on-screen room button can be clicked in the World view', async () =>
       ),
   );
   assert.deepEqual(blocked, []);
+  // In the view of the whole town the home's rooms are dots; every one can be found, and pointing
+  // at it names that room.
+  const home = ['Bedroom', 'Bathroom', 'Kitchen', 'Utility room', 'Living room', 'Garage'];
+  for (const name of [...home, 'Greenhouse', 'Water tank', 'Plant beds', 'Entrance']) {
+    const room = page.locator(`[data-area="${name}"]`);
+    assert.equal(await room.isVisible(), true, name + ' is shown');
+    await room.hover();
+    await page.waitForFunction(
+      (name) => {
+        const el = document.querySelector(`[data-area="${name}"]`);
+        return el.matches(':hover') && !el.classList.contains('is-dot');
+      },
+      name,
+      { timeout: 10000 },
+    );
+  }
   await page.locator('[data-area="Living room"]').click();
   // Arriving brings whoever asked for the room's next request (Sam or Jordan) over to chat; after
   // it, E installs here.
@@ -283,7 +295,7 @@ test('the built game installs for offline use and still opens with no network', 
     assert.match(await page.textContent('#missionTitle'), /\S/);
     // Each page keeps its own cached copy: the teacher page is not served the game, or vice versa.
     await page.goto(url + '/teacher.html');
-    assert.match(await page.title(), /Class Progress/);
+    assert.match(await page.title(), /Class progress/);
     await page.goto(url + '/');
     assert.match(await page.title(), /IoT Quest: Connected World/);
   } finally {
@@ -309,7 +321,7 @@ test('a teacher builds a quest, sees its tests, and downloads a file students ca
   assert.equal(await page.locator('#qDownload').isDisabled(), true);
   await page.fill('#qThreshold', '2');
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#qDownload')]);
-  const { parseQuestFile } = await import('../../public/custom-quests.js');
+  const { parseQuestFile } = await import('../../public/quests/custom-quests.js');
   const { readFile } = await import('node:fs/promises');
   const quest = parseQuestFile(await readFile(await download.path(), 'utf8'));
   assert.equal(quest.title, 'Frost guard');
@@ -321,8 +333,8 @@ test('the dashboard switch controls a running program and shows what it reports'
   const { page, errors } = await openHome();
   await page.click('[data-tab="dashboard"]');
   await page.click('[data-dashboard-quest="remote-fan"]');
-  const { dashboardQuests } = await import('../../public/challenges.js');
-  const { defaults } = await import('../../public/missions.js');
+  const { dashboardQuests } = await import('../../public/quests/challenges.js');
+  const { defaults } = await import('../../public/quests/missions.js');
   await page.click('[data-tab="code"]');
   await page.fill('#codeInput', dashboardQuests[1].solution('cpp', defaults(['fan'], 'ESP32')));
   await page.dispatchEvent('#codeInput', 'input');
@@ -364,8 +376,9 @@ test('typing in the editor offers suggestions, Enter inserts one and the hint sh
   await page.close();
 });
 
-// GitHub Pages lets browsers keep files for 10 minutes. This serves two releases the same way and
-// checks that a returning visitor gets each deploy whole, after choosing to reload.
+// GitHub Pages lets browsers keep files for 10 minutes. This serves three releases the same way and
+// checks that a returning visitor gets each deploy whole: inside a city after choosing to update,
+// and on the globe by itself.
 test('a returning visitor switches to a new deploy whole, never a mix of two releases', async () => {
   const { mkdtemp, cp, readFile, writeFile, appendFile } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -374,16 +387,18 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
   execFileSync(process.execPath, ['scripts/build.mjs']);
   const root = await mkdtemp(join(tmpdir(), 'iotquest-releases-'));
   await cp('dist/client', join(root, 'one'), { recursive: true });
-  await cp('dist/client', join(root, 'two'), { recursive: true });
-  await appendFile(join(root, 'two', 'game.js'), '\n// release two\n');
-  const sw = join(root, 'two', 'sw.js');
-  await writeFile(
-    sw,
-    (await readFile(sw, 'utf8')).replace(
-      /const VERSION = "[a-f0-9]+"/,
-      'const VERSION = "release-two"',
-    ),
-  );
+  for (const name of ['two', 'three']) {
+    await cp('dist/client', join(root, name), { recursive: true });
+    await appendFile(join(root, name, 'game.js'), '\n// release ' + name + '\n');
+    const sw = join(root, name, 'sw.js');
+    await writeFile(
+      sw,
+      (await readFile(sw, 'utf8')).replace(
+        /const VERSION = "[a-f0-9]+"/,
+        'const VERSION = "release-' + name + '"',
+      ),
+    );
+  }
   let release = 'one';
   const server = http.createServer(async (req, res) => {
     let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -410,12 +425,17 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
     await page.goto(url);
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
+    // Inside a city, where an update must wait for the student.
+    await page.click('#resumeLegacy');
     release = 'two';
     let offered = false;
-    // The new worker installs in the background; on CI's slow machines that can take several
-    // reloads and many seconds, so allow up to six reloads of ten seconds each.
+    // The game looks for deploys while it stays open (as it does every half hour). The new worker
+    // installs in the background; on CI's slow machines that can take many seconds, so allow up
+    // to six checks of ten seconds each.
     for (let i = 0; i < 6 && !offered; i++) {
-      await page.reload();
+      await page.evaluate(() =>
+        navigator.serviceWorker.getRegistration().then((r) => r.update().catch(() => {})),
+      );
       offered = await page
         .locator('#updateBar')
         .waitFor({ timeout: 10000 })
@@ -437,7 +457,83 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
     }));
     assert.deepEqual(after.caches, ['iotquest-release-two']);
     assert.match(after.game, /release two/);
+    // Every visit starts on the globe.
     assert.equal(await page.locator('#resumeLegacy').isVisible(), true);
+    assert.equal(await page.evaluate(() => globalThis.iotQuestVersion()), 'release-two');
+    // On the globe nothing is in progress, so the next deploy is taken without asking.
+    release = 'three';
+    let switched = false;
+    for (let i = 0; i < 6 && !switched; i++) {
+      await page.reload();
+      const deadline = Date.now() + 10000;
+      while (!switched && Date.now() < deadline) {
+        switched = await page
+          .evaluate(() => globalThis.iotQuestVersion?.())
+          .then(
+            (v) => v === 'release-three',
+            () => false,
+          );
+        if (!switched) await page.waitForTimeout(500);
+      }
+    }
+    assert.ok(switched, 'the globe moves to the new version by itself');
+    await page.waitForLoadState('load');
+    assert.equal(await page.locator('#updateBar').count(), 0, 'no update bar on the globe');
+    assert.match(
+      await page.evaluate(() => fetch('game.js').then((r) => r.text())),
+      /release three/,
+    );
+  } finally {
+    await context.close();
+    server.close();
+  }
+});
+
+// Cloudflare serves teacher.html as /teacher, with a redirect. The offline copy must still open
+// every page once the game has been visited.
+test('the other pages open after the game on a host that redirects .html addresses', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { join, extname } = await import('node:path');
+  const http = await import('node:http');
+  execFileSync(process.execPath, ['scripts/build.mjs']);
+  const server = http.createServer(async (req, res) => {
+    const { pathname, search } = new URL(req.url, 'http://x');
+    if (pathname.endsWith('.html')) {
+      const location = pathname.replace(/(index)?\.html$/, '') || '/';
+      return res.writeHead(308, { Location: location + search }).end();
+    }
+    const path =
+      pathname === '/' ? '/index.html' : extname(pathname) ? pathname : pathname + '.html';
+    try {
+      const body = await readFile(join('dist/client', path));
+      res.writeHead(200, {
+        'Content-Type':
+          { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }[extname(path)] ||
+          'application/octet-stream',
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+    await page.goto(url);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    for (const [path, title] of [
+      ['teacher.html', /Class progress/],
+      ['world.html', /Custom world/],
+      ['', /IoT Quest: Connected World/],
+    ]) {
+      const response = await page.goto(url + path);
+      assert.equal(response.fromServiceWorker(), true, path + ' comes from the offline copy');
+      assert.match(await page.title(), title);
+    }
   } finally {
     await context.close();
     server.close();
@@ -573,7 +669,7 @@ test('the test copy at /dev/ runs beside the main site without touching it', asy
     assert.equal(manifests.dev.id, './?channel=dev');
     assert.equal(manifests.dev.theme_color, '#b45309');
     assert.equal(manifests.main.id, undefined, "the main site's manifest is unchanged");
-    assert.equal(manifests.main.theme_color, '#5260df');
+    assert.equal(manifests.main.theme_color, '#f28c28');
     assert.equal(await page.getAttribute('meta[name=theme-color]', 'content'), '#b45309');
     assert.equal(
       await page.evaluate(() => getComputedStyle(document.body, '::after').content),

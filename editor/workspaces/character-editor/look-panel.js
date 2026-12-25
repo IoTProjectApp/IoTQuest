@@ -1,5 +1,5 @@
 // The Character Editor's Look section: height, build, skin, hair, beard and brows (the
-// `appearance` setting, see public/character-appearance.js), with ready-made looks and a random one.
+// `appearance` setting, see public/people/character-appearance.js), with ready-made looks and a random one.
 import {
   HAIR_STYLES,
   BEARDS,
@@ -9,8 +9,8 @@ import {
   HAIR_COLOURS,
   PRESETS,
   randomAppearance,
-} from '../../../public/character-appearance.js';
-import { WOMEN } from '../../../public/people-cast.js';
+} from '../../../public/people/character-appearance.js';
+import { WOMEN } from '../../../public/people/people-cast.js';
 import { icon } from '../../ui/icons.js';
 
 const escape = (s) =>
@@ -55,7 +55,7 @@ export function appearanceSection(own, look) {
   const mine = own.appearance || {},
     a = look.appearance || {},
     reset = (part) =>
-      `<button class="reset-one" data-appearance-reset="${part}" title="Back to as modelled" ${part in mine ? '' : 'hidden'}>${icon('reset', 14)}</button>`,
+      `<button class="reset-one" data-appearance-reset="${part}" title="Back to as built" ${part in mine ? '' : 'hidden'}>${icon('reset', 14)}</button>`,
     row = (part, text, controls) =>
       `<div class="row ${part in mine ? 'set' : ''}"><span>${text}</span><div class="controls">${controls}</div>${reset(part)}</div>`,
     swatches = (part, list, current) =>
@@ -180,12 +180,9 @@ export function bindAppearance(el, { session, target, look, stage }) {
     );
   for (const b of el.querySelectorAll('[data-look-clear]'))
     b.addEventListener('click', () => {
+      // Kept even when nothing is left of it: the colour they are built with is not the model's.
       const { color, ...rest } = a[b.dataset.lookClear] || {};
-      set(
-        b.dataset.lookClear,
-        Object.keys(rest).length ? rest : undefined,
-        'Hair colour as modelled',
-      );
+      set(b.dataset.lookClear, rest, 'Hair colour as modelled');
     });
   for (const select of el.querySelectorAll('[data-look-choice]'))
     select.addEventListener('change', () => {
@@ -194,8 +191,7 @@ export function bindAppearance(el, { session, target, look, stage }) {
       if (part === 'brows') return set('brows', v === 'own' ? undefined : v, 'Change brows');
       const field = part === 'hair' ? 'style' : 'kind',
         next = { ...a[part], [field]: v };
-      if (v === 'own') delete next[field];
-      set(part, Object.keys(next).length ? next : undefined, 'Change ' + part);
+      set(part, next, 'Change ' + part);
     });
   for (const b of el.querySelectorAll('[data-appearance-reset]'))
     b.addEventListener('click', () =>

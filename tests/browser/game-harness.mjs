@@ -62,6 +62,9 @@ export async function openHome({
     reducedMotion,
   });
   openPages.push(page);
+  // Playwright waits for drawn frames around a click. CI draws the world in software on two cores,
+  // where the first look at a new place can hold frames up for longer than the usual 30 s.
+  if (process.env.CI) page.setDefaultTimeout(90000);
   await page.context().tracing.start({ snapshots: true });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

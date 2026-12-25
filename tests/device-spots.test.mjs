@@ -1,10 +1,10 @@
-import { addCommunityWorld } from '../public/community-world.js';
+import { addCommunityWorld } from '../public/world/community-world.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRegionalModel } from '../public/regions.js';
-import { locations } from '../public/locations.js';
-import { missions, components } from '../public/missions.js';
-import { HOME_AREAS } from '../public/home-areas.js';
+import { createRegionalModel } from '../public/world/regions.js';
+import { locations } from '../public/game/locations.js';
+import { missions, components } from '../public/quests/missions.js';
+import { HOME_AREAS } from '../public/world/home-areas.js';
 import {
   deviceSpots,
   toWorld,
@@ -13,7 +13,7 @@ import {
   findFree,
   roomHalf,
   DEVICE_GAP,
-} from '../public/world-math.js';
+} from '../public/world/world-math.js';
 
 const base = HOME_AREAS;
 const homes = ['legacy', ...locations.map((l) => l.id)].map((id) => {
@@ -33,11 +33,12 @@ const homes = ['legacy', ...locations.map((l) => l.id)].map((id) => {
   };
 });
 // Where the game installs a quest's devices (see installDialog).
-const questDevices = (m) =>
+const questDevices = (m, home) =>
   m.ids.map((id) => ({
     id,
-    area:
-      m.sectionQuest || m.communityQuest || m.area === 'Greenhouse'
+    area: m.landmarkQuest
+      ? home.model.landmark.name // Each city's quests are at its own landmark.
+      : m.sectionQuest || m.communityQuest || m.area === 'Greenhouse'
         ? m.area
         : components.find((c) => c.id === id).area,
   }));
@@ -76,11 +77,11 @@ function check(home, devices, minGap) {
 test('every quest gives each of its devices its own spot at every destination', () => {
   // A metre apart wherever the room allows; a few small regional bedrooms only have room for
   // devices about 0.6–0.85 m apart, still clearly separate (a device body is 0.28 m wide).
-  for (const home of homes) for (const m of missions) check(home, questDevices(m), 0.6);
+  for (const home of homes) for (const m of missions) check(home, questDevices(m, home), 0.6);
 });
 
 test('in the original home, every quest keeps its devices at least a metre apart', () => {
-  for (const m of missions) check(homes[0], questDevices(m), DEVICE_GAP);
+  for (const m of missions) check(homes[0], questDevices(m, homes[0]), DEVICE_GAP);
 });
 
 test('a crowded free build still keeps every device in its room and out of the furniture', () => {

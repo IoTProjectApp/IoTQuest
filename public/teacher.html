@@ -3,19 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Class Progress · IoT Quest</title>
+    <title>Class progress · IoT Quest</title>
     <script src="./channel.js"></script>
     <script src="./theme-init.js"></script>
+    <link rel="stylesheet" href="./tokens.css" />
     <link rel="stylesheet" href="./teacher.css" />
     <link rel="icon" href="./favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-    <meta name="theme-color" content="#5260df" />
+    <meta name="theme-color" content="#f28c28" />
     <script type="module" src="./offline.js"></script>
   </head>
   <body>
     <header class="t-head">
-      <a class="t-brand" href="./game.html">IoT<span>Quest</span></a>
+      <a class="t-brand" href="./game.html"
+        ><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 20v-9l7-6 7 6v9h-7v-4" />
+          <circle cx="5" cy="20" r="1.75" />
+          <circle cx="12" cy="14.25" r="1.75" /></svg
+        >IoT Quest</a
+      >
       <span class="t-head-title">Class progress</span>
       <a class="t-back" href="./game.html">Back to the game</a>
     </header>
@@ -31,7 +38,9 @@
         </div>
         <label class="t-drop" id="drop">
           <input type="file" id="files" accept=".json,application/json" multiple />
-          <strong>Drop report files here</strong>
+          <svg class="icon" width="18" height="18" aria-hidden="true">
+            <use href="./ui/line-icons.svg#upload" /></svg
+          ><strong>Drop report files here</strong>
           <span>or choose files</span>
         </label>
       </section>
@@ -40,7 +49,7 @@
         <summary>Create a quest for your class</summary>
         <p>
           Describe a rule with one sensor and one output. Students import the quest file (<strong
-            >Quests → All quests → Import a teacher quest</strong
+            >Quests → Import a teacher quest</strong
           >), write the code with the Guide, and are tested at the exact threshold. Their results
           appear here under <strong>Teacher quests</strong>.
         </p>
@@ -94,11 +103,31 @@
               <table class="t-grid" id="grid"></table>
             </div>
             <p class="t-legend">
-              <span class="t-key passed">✓ Passed</span>
-              <span class="t-key started">… Working on it</span>
-              <span class="t-key help">! Needs help (3+ test attempts or hints)</span>
-              <span class="t-key review">? Passed, review understanding (under half right)</span>
-              <span class="t-key none">– Not started</span>
+              <span class="t-key passed"
+                ><svg class="icon" width="14" height="14" aria-hidden="true">
+                  <use href="./ui/line-icons.svg#check" /></svg
+                >Passed</span
+              >
+              <span class="t-key started"
+                ><svg class="icon" width="14" height="14" aria-hidden="true">
+                  <use href="./ui/line-icons.svg#ellipsis" /></svg
+                >Working on it</span
+              >
+              <span class="t-key help"
+                ><svg class="icon" width="14" height="14" aria-hidden="true">
+                  <use href="./ui/line-icons.svg#triangle-alert" /></svg
+                >Needs help (3+ test attempts or hints)</span
+              >
+              <span class="t-key review"
+                ><svg class="icon" width="14" height="14" aria-hidden="true">
+                  <use href="./ui/line-icons.svg#circle-question-mark" /></svg
+                >Passed, review understanding (under half right)</span
+              >
+              <span class="t-key none"
+                ><svg class="icon" width="14" height="14" aria-hidden="true">
+                  <use href="./ui/line-icons.svg#minus" /></svg
+                >Not started</span
+              >
             </p>
             <section class="t-help" id="helpList"></section>
           </div>
@@ -109,6 +138,6 @@
       </section>
     </main>
     <script type="module" src="./teacher.js"></script>
-    <script type="module" src="./teacher-quests.js"></script>
+    <script type="module" src="./quests/teacher-quests.js"></script>
   </body>
 </html>

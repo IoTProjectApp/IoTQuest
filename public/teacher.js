@@ -7,9 +7,10 @@ import {
   needsReview,
   progressCSV,
   PROGRESS_LIMITS,
-} from './progress-report.js';
-import { highlight } from './syntax-highlight.js';
-import { esc } from './html.js';
+} from './game/progress-report.js';
+import { highlight } from './sim/syntax-highlight.js';
+import { esc } from './game/html.js';
+import { icon } from './ui/icons.js';
 // Class progress view: loads handed-in progress reports (in memory only) and shows a grid of
 // students and quests, who needs help, each student's code, and a CSV for the gradebook.
 
@@ -27,17 +28,18 @@ const inClass = () =>
 
 // Text for a cell, so status is never shown by colour alone.
 export function cellSummary(q) {
-  if (!q || q.status === 'not-started') return { kind: 'none', icon: '–', text: 'Not started' };
+  if (!q || q.status === 'not-started') return { kind: 'none', icon: 'minus', text: 'Not started' };
   const effort =
     plural(q.attempts, 'test') +
     ' · ' +
     plural(q.hints, 'hint') +
     (q.understandAnswered ? ' · ' + q.understood + '/' + q.understandTotal + ' understood' : '');
-  if (needsReview(q)) return { kind: 'review', icon: '?', text: 'Passed · review', effort };
-  if (q.status === 'passed') return { kind: 'passed', icon: '✓', text: 'Passed', effort };
+  if (needsReview(q))
+    return { kind: 'review', icon: 'circle-question-mark', text: 'Passed · review', effort };
+  if (q.status === 'passed') return { kind: 'passed', icon: 'check', text: 'Passed', effort };
   return {
     kind: needsHelp(q) ? 'help' : 'started',
-    icon: needsHelp(q) ? '!' : '…',
+    icon: needsHelp(q) ? 'triangle-alert' : 'ellipsis',
     text: q.stuck ? 'At: ' + q.stuck : 'Working on it',
     effort,
   };
@@ -165,9 +167,9 @@ function render() {
                 esc(
                   r.student + ', ' + col.title + ': ' + s.text + (s.effort ? ', ' + s.effort : ''),
                 ) +
-                '"><span class="t-icon" aria-hidden="true">' +
-                s.icon +
-                '</span><span class="t-cell-text">' +
+                '">' +
+                icon(s.icon, 14) +
+                '<span class="t-cell-text">' +
                 esc(s.text) +
                 '</span>' +
                 (s.effort ? '<small>' + esc(s.effort) + '</small>' : '') +
@@ -303,9 +305,8 @@ function renderDetail(grid) {
     ) +
     '</p><p class="t-status ' +
     s.kind +
-    '"><span aria-hidden="true">' +
-    s.icon +
-    '</span> ' +
+    '">' +
+    icon(s.icon) +
     esc(s.kind === 'help' ? 'Needs help · ' + s.text : s.text) +
     '</p>' +
     (q && q.status !== 'not-started'

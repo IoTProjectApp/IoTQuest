@@ -137,7 +137,7 @@ for (const colorScheme of ['light', 'dark']) {
     const page = await open('/', { colorScheme });
     await page.locator('.location-choice small').first().waitFor();
     const selectors = [
-      '.destination-panel > .eyebrow',
+      '.destination-panel .travel-label',
       '.location-choice small',
       '.region-progress',
       '.journey-note p',

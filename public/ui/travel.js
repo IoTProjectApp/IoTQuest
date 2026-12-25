@@ -50,7 +50,7 @@ export function weatherHTML(weather, location, mode = 'live', env = null) {
     ' local time</small></div><span>' +
     esc(weather.condition) +
     '<br>' +
-    (weather.isDay ? '☀ Daytime' : '☾ Nighttime') +
+    (weather.isDay ? 'Daytime' : 'Nighttime') +
     '</span></div><div class="weather-metrics"><span>Humidity <strong>' +
     Math.round(weather.humidity) +
     '%</strong></span><span>Precip. <strong>' +
@@ -179,7 +179,6 @@ export async function setupTravel({
     metroView = 'streets';
   const streetData = new Map();
   if ($('destinationCount')) $('destinationCount').textContent = locations.length;
-  if ($('homeCount')) $('homeCount').textContent = locations.length;
   $('continentSelect').innerHTML = continents.map((c) => '<option>' + c + '</option>').join('');
   $('continentSelect').value = 'Asia';
   $('resumeLegacy').onclick = onLegacy;
@@ -212,14 +211,14 @@ export async function setupTravel({
       choice = (l) =>
         '<button class="location-choice" data-location="' +
         l.id +
-        '"><span>⌂</span><div><strong>' +
+        '"><div><strong>' +
         l.city +
         '</strong><small>' +
         esc(l.architecture) +
         '</small></div></button>',
       groups = [...new Set(places.map((l) => l.group).filter(Boolean))];
     $('locationChoices').innerHTML =
-      '<label class="travel-label">03 &nbsp; Playable location</label>' +
+      '<span class="travel-label">Home</span>' +
       places
         .filter((l) => !l.group)
         .map(choice)
@@ -258,7 +257,7 @@ export async function setupTravel({
       $('destinationDetail').innerHTML =
         '<div class="no-location"><strong>' +
         esc(feature.properties.name) +
-        '</strong><p>This country is on the atlas, but has no playable home in this release.</p><p>Choose one of the countries marked playable to begin an expedition.</p></div>';
+        '</strong><p>This country is on the atlas, but has no home to visit yet.</p><p>Choose a country marked playable.</p></div>';
       return;
     }
     document.querySelectorAll('[data-location]').forEach(
@@ -283,7 +282,7 @@ export async function setupTravel({
       esc(l.country + ' · ' + l.region + ' · ' + l.architecture) +
       '</p><p class="destination-description">' +
       esc(l.description) +
-      '</p><div class="destination-weather"><div class="weather-title"><span>LOCAL WEATHER</span><span>' +
+      '</p><div class="destination-weather"><div class="weather-title"><span>Local weather</span><span>' +
       l.latitude.toFixed(4) +
       '°, ' +
       l.longitude.toFixed(4) +
@@ -305,16 +304,16 @@ export async function setupTravel({
       progress.completed +
       '" max="' +
       progress.total +
-      '" aria-label="Location mission progress"></progress></div><button class="primary enter-location" id="enterLocation" ' +
-      (unlocked ? '' : 'disabled') +
-      '>' +
-      (unlocked ? 'Enter ' + l.city : 'Complete ' + l.unlockAfter + ' quests to unlock') +
-      '</button><p class="destination-missions">Your first quests: ' +
+      '" aria-label="Location mission progress"></progress></div><p class="destination-missions">Your first quests: ' +
       regionalMissions
         .slice(0, 3)
         .map((m) => esc(m.title))
         .join(' · ') +
-      '</p></div>';
+      '</p></div><div class="enter-bar"><button class="primary enter-location" id="enterLocation" ' +
+      (unlocked ? '' : 'disabled') +
+      '>' +
+      (unlocked ? 'Enter ' + l.city : 'Complete ' + l.unlockAfter + ' quests to unlock') +
+      '</button></div>';
     $('enterLocation').onclick = () => onEnter(l.id, selectedWeather);
     $('destinationWeatherRetry').onclick = () => fetchSelectedWeather(true);
   }
@@ -353,7 +352,7 @@ export async function setupTravel({
       (metroView === 'streets') +
       '">' +
       esc(selectedLocation.city) +
-      ' streets</button></div><button class="text-btn" id="metroBack">← World globe</button></div>'
+      ' streets</button></div><button class="text-btn" id="metroBack">World globe</button></div>'
     );
   }
   function bindMetroHead(map) {
@@ -719,13 +718,15 @@ export async function setupTravel({
           points.sort((a, b) => Number(b.id === selectedMarker) - Number(a.id === selectedMarker));
           const clashes = (x, y) =>
             placed.some((v) => Math.abs(v.x - x) < 110 && Math.abs(v.y - y) < 32);
+          const floor = $('globeStage').clientHeight - 16,
+            edge = $('globeStage').clientWidth - 44;
           for (const p of points) {
             const el = $('globe-marker-' + p.id),
               group = globePlaces.find((g) => g.id === p.id)?.metroGroup;
             let y = p.y;
             // Group markers (Melbourne, Victorian farms) step down rather than hide on a clash.
             for (let step = 0; group && clashes(p.x, y) && step < 3; step++) y += 34;
-            const visible = p.visible && !clashes(p.x, y);
+            const visible = p.visible && p.x > 44 && p.x < edge && y < floor && !clashes(p.x, y);
             el.style.left = p.x + 'px';
             el.style.top = y + 'px';
             el.style.visibility = visible ? 'visible' : 'hidden';

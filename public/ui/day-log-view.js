@@ -21,7 +21,7 @@ export function dayLogHTML(log, devices) {
           '</option>',
       )
       .join('') +
-    '</select></label><button class="primary" id="runDay">▶ Run a simulated day</button>' +
+    '</select></label><button class="primary" id="runDay">Run a simulated day</button>' +
     (log?.rows ? '<button class="outline" id="downloadDayLog">Download CSV</button>' : '') +
     '</div>' +
     (log?.error ? '<p class="day-log-error" role="alert">' + esc(log.error) + '</p>' : '') +
@@ -78,7 +78,7 @@ export function dayLogHTML(log, devices) {
                     ? '<p class="day-log-feedback ' +
                       (picked === q.answer ? 'correct' : 'wrong') +
                       '" role="status">' +
-                      (picked === q.answer ? '✓ Right. ' : '✗ Not quite. ') +
+                      (picked === q.answer ? 'Right. ' : 'Not quite. ') +
                       esc(q.explanation) +
                       '</p>'
                     : '') +

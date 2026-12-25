@@ -1,4 +1,5 @@
 import { esc } from '../game/html.js';
+import { icon } from './icons.js';
 // Markup for "Predict, then check": an On/Off choice per output, the check button and, once
 // checked, how each prediction compares with the running program.
 export function predictionHTML(prediction, outputDevices, readings) {
@@ -41,13 +42,14 @@ export function predictionHTML(prediction, outputDevices, readings) {
               '<li class="' +
               (r.correct ? 'correct' : 'wrong') +
               '">' +
-              (r.correct ? '✓ ' : '✗ ') +
+              icon(r.correct ? 'check' : 'x') +
+              '<span>' +
               esc(r.name) +
               ': you predicted ' +
               (r.predicted ? 'on' : 'off') +
               ', your program turned it ' +
               (r.actual ? 'on' : 'off') +
-              '.</li>',
+              '</span></li>',
           )
           .join('') +
         '</ul>' +

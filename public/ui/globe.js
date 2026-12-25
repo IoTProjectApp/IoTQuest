@@ -474,7 +474,7 @@ export class TravelGlobe {
       h = Math.max(1, this.canvas.clientHeight),
       dpr = Math.min(2, globalThis.devicePixelRatio || 1),
       earth = this.realEarth();
-    // The page puts space behind the realistic Earth (modern.css).
+    // The page puts space behind the realistic Earth (game.css).
     if (this.canvas.dataset) this.canvas.dataset.look = earth ? 'space' : 'plain';
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);

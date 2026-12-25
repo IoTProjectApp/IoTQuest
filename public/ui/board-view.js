@@ -20,9 +20,9 @@ export function boardPanelHTML({ supported, connected, lastLine, sendOutputs, bo
         '> Send outputs to the board</label></div>' +
         '<p class="board-status" id="boardStatus" role="status">' +
         (connected
-          ? '● Connected' +
+          ? '<span class="status-dot on"></span>Connected' +
             (lastLine ? ' · <code>' + esc(lastLine) + '</code>' : ' · waiting for readings…')
-          : '○ Not connected') +
+          : '<span class="status-dot"></span>Not connected') +
         '</p>') +
     '</section>'
   );

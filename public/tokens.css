@@ -1,0 +1,174 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+/* Every colour, radius and duration in the interface. Surfaces and text are neutral greys; the one
+   accent is the orange of a technician's tool case. --accent fills (dark text on it), --accent-ink
+   is the same orange dark enough to read as text. */
+:root {
+  --font: 'DM Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --r-small: 4px;
+  --r-control: 8px;
+  --r-card: 12px;
+  --r-panel: 16px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 140ms;
+  --enter: 360ms;
+
+  --page: #f7f7f8;
+  --card: #ffffff;
+  --raised: #f3f3f4;
+  --raised-2: #e9e9eb;
+  --line: rgb(23 23 23 / 9%);
+  --line-2: rgb(23 23 23 / 18%);
+  --text: #171717;
+  --text-2: #525252;
+  --text-3: #696970;
+  --accent: #f28c28;
+  --accent-2: #e07d1a;
+  --accent-ink: #a34b00;
+  --on-accent: #1d1206;
+  --good: #14733a;
+  --good-bg: #e7f4ec;
+  --bad: #b91f1f;
+  --bad-bg: #fbeaea;
+  --warn: #7d5a00;
+  --warn-bg: #faf2d9;
+  --shadow: 0 1px 2px rgb(23 23 23 / 6%), 0 8px 24px rgb(23 23 23 / 10%);
+
+  --code-bg: #fcfcfc;
+  --syn-comment: #696970;
+  --syn-keyword: #a34b00;
+  --syn-type: #0b6e67;
+  --syn-string: #4a6b1f;
+  --syn-number: #7d5a00;
+  --syn-call: #2f5d8a;
+}
+/* The globe and the city maps are dark in both themes. */
+html[data-theme='dark'],
+.atlas-panel {
+  --page: #141415;
+  --card: #19191b;
+  --raised: #232325;
+  --raised-2: #2d2d30;
+  --line: rgb(237 237 237 / 9%);
+  --line-2: rgb(237 237 237 / 20%);
+  --text: #ededed;
+  --text-2: #a9a9ae;
+  --text-3: #919197;
+  --accent: #f28c28;
+  --accent-2: #ff9d3f;
+  --accent-ink: #f5a04b;
+  --good: #5cc98f;
+  --good-bg: #1c2c23;
+  --bad: #f28a8d;
+  --bad-bg: #352022;
+  --warn: #e0bd5c;
+  --warn-bg: #2f2a1b;
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 40%);
+
+  --code-bg: #141415;
+  --syn-comment: #8b8b91;
+  --syn-keyword: #f5a04b;
+  --syn-type: #63c5b8;
+  --syn-string: #a6c97c;
+  --syn-number: #e0bd5c;
+  --syn-call: #8fbbe3;
+}
+html[data-theme='light'] {
+  color-scheme: light;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+.icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brand-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.brand-mark circle {
+  fill: var(--accent);
+  stroke: none;
+}
+.syn-comment {
+  color: var(--syn-comment);
+}
+.syn-keyword {
+  color: var(--syn-keyword);
+}
+.syn-type,
+.syn-constant {
+  color: var(--syn-type);
+}
+.syn-string {
+  color: var(--syn-string);
+}
+.syn-number {
+  color: var(--syn-number);
+}
+.syn-builtin,
+.syn-function {
+  color: var(--syn-call);
+}
+.syn-operator {
+  color: var(--text-2);
+}
+
+/* A message across the bottom: a new version, or progress changed in another tab. */
+.update-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+}
+.update-bar button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+.update-bar button:hover {
+  background: var(--raised-2);
+}
+html[data-channel] body::after {
+  content: 'Test version';
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  z-index: 10000;
+  padding: 0 12px;
+  border-radius: var(--r-control) var(--r-control) 0 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 12px/20px var(--font);
+  pointer-events: none;
+}

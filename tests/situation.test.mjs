@@ -36,7 +36,7 @@ test('at sunset the residents need their lights', () => {
   assert.ok(needed.includes('Bedroom Night Light'));
   assert.ok(!needed.includes('Storm Watch'));
   assert.deepEqual(situationReason(byTitle('Light the Path'), { ...CALM_DAY, light: 4 }), {
-    icon: '🌇',
+    icon: 'sun-dim',
     text: 'It is getting dark',
   });
 });

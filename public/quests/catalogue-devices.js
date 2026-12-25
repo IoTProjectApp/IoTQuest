@@ -289,25 +289,25 @@ export const catalogueComponents = [
   lamp('faultLed', 'Fault indicator', 'Utility room', 'A lamp that shows a fault.'),
   lamp('lightB', 'Second light zone', 'Garden path', 'Lights for a second zone.'),
 ];
-// Practice controls: [icon, label, unit, min, max, low end, high end].
+// Practice controls: [label, unit, min, max, low end, high end].
 export const catalogueEnvMeta = {
-  soil2: ['♧', 'Second bed soil', '%', 0, 100, 'Dry', 'Wet'],
-  tank2: ['▥', 'Backup tank', '%', 0, 100, 'Empty', 'Full'],
-  motorTemp: ['♨', 'Motor temperature', '°C', 0, 120, 'Cool', 'Overheating'],
-  flow: ['⇉', 'Water flow', ' L/min', 0, 30, 'None', 'Fast'],
-  dust: ['∴', 'Dust', '', 0, 100, 'Clean', 'Dusty'],
-  speed: ['➚', 'Vehicle speed', ' km/h', 0, 120, 'Stopped', 'Fast'],
-  queue: ['⋯', 'Queue (first road)', '', 0, 20, 'Empty', 'Long'],
-  queue2: ['⋯', 'Queue (second road)', '', 0, 20, 'Empty', 'Long'],
-  battery: ['▮', 'Battery', '%', 0, 100, 'Empty', 'Full'],
-  solar: ['☼', 'Solar power', ' W', 0, 3000, 'None', 'Full sun'],
-  load: ['⚡', 'Household load', ' W', 0, 3000, 'Low', 'High'],
-  turbidity: ['◐', 'Turbidity', '', 0, 100, 'Clear', 'Murky'],
-  ph: ['⚗', 'pH', '', -1, 14, 'Acid', 'Alkaline'],
-  sound: ['♫', 'Sound level', '', 0, 100, 'Quiet', 'Loud'],
-  forecast: ['☂', 'Rain forecast', '%', -1, 100, 'Dry', 'Wet'],
-  dataAge: ['⧗', 'Data age', ' s', 0, 1800, 'Fresh', 'Old'],
-  clock: ['◷', 'Local time', '', 0, 2359, '00:00', '23:59'],
+  soil2: ['Second bed soil', '%', 0, 100, 'Dry', 'Wet'],
+  tank2: ['Backup tank', '%', 0, 100, 'Empty', 'Full'],
+  motorTemp: ['Motor temperature', '°C', 0, 120, 'Cool', 'Overheating'],
+  flow: ['Water flow', ' L/min', 0, 30, 'None', 'Fast'],
+  dust: ['Dust', '', 0, 100, 'Clean', 'Dusty'],
+  speed: ['Vehicle speed', ' km/h', 0, 120, 'Stopped', 'Fast'],
+  queue: ['Queue (first road)', '', 0, 20, 'Empty', 'Long'],
+  queue2: ['Queue (second road)', '', 0, 20, 'Empty', 'Long'],
+  battery: ['Battery', '%', 0, 100, 'Empty', 'Full'],
+  solar: ['Solar power', ' W', 0, 3000, 'None', 'Full sun'],
+  load: ['Household load', ' W', 0, 3000, 'Low', 'High'],
+  turbidity: ['Turbidity', '', 0, 100, 'Clear', 'Murky'],
+  ph: ['pH', '', -1, 14, 'Acid', 'Alkaline'],
+  sound: ['Sound level', '', 0, 100, 'Quiet', 'Loud'],
+  forecast: ['Rain forecast', '%', -1, 100, 'Dry', 'Wet'],
+  dataAge: ['Data age', ' s', 0, 1800, 'Fresh', 'Old'],
+  clock: ['Local time', '', 0, 2359, '00:00', '23:59'],
 };
 // Digital practice toggles.
 export const catalogueToggles = {

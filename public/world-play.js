@@ -512,7 +512,7 @@ function play() {
   function renderMission(result = null) {
     const status = $('status');
     status.hidden = !progress.passed;
-    status.textContent = 'Passed ✓';
+    status.textContent = 'Passed';
     status.classList.toggle('passed', progress.passed);
     const row = (d) =>
       `<tr><td>${esc(d.name)}</td><td>${d.output ? 'output' : esc(d.signal || 'input')}</td><td>${esc(d.pin)}</td></tr>`;

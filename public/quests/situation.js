@@ -75,27 +75,27 @@ const atomsIn = (condition) =>
     .filter(Boolean)
     .map(([, signal, op, value]) => [signal, op, Number(value)]);
 
-// [lower than usual, higher than usual] for each reading, with an icon.
+// [lower than usual, higher than usual] for each reading, with a line icon (ui/icons.js).
 const REASONS = {
-  light: ['🌇', 'It is getting dark', 'The sun is very bright'],
-  temp: ['🌡', 'It is getting cold indoors', 'It is getting hot indoors'],
-  outdoorTemp: ['🌡', 'It is cold outside', 'It is hot outside'],
-  humidity: ['💧', 'The air is very dry', 'The air is muggy'],
-  rain: ['🌧', 'The rain has stopped', 'It is raining'],
-  wind: ['🌬', 'The wind has dropped', 'The wind is strong'],
-  cloud: ['☁', 'The sky has cleared', 'It is very cloudy'],
-  soil: ['🌱', 'The soil is drying out', 'The soil is soaked'],
-  tank: ['🛢', 'The water tank is low', 'The water tank is full'],
-  pond: ['🐟', 'The pond is low', 'The pond is rising'],
-  motion: ['👣', 'Nobody is moving', 'Someone is moving nearby'],
-  door: ['🚪', 'The door is closed', 'A door has opened'],
-  armed: ['🔔', 'The alarm is off', 'The alarm is armed'],
-  occupied: ['🏠', 'Nobody is home', 'Someone is home'],
-  distance: ['🚗', 'Something is close to the sensor', 'Nothing is near the sensor'],
-  pot: ['🎛', 'The dial is turned down', 'The dial is turned up'],
+  light: ['sun-dim', 'It is getting dark', 'The sun is very bright'],
+  temp: ['thermometer', 'It is getting cold indoors', 'It is getting hot indoors'],
+  outdoorTemp: ['thermometer', 'It is cold outside', 'It is hot outside'],
+  humidity: ['droplets', 'The air is very dry', 'The air is muggy'],
+  rain: ['cloud-rain', 'The rain has stopped', 'It is raining'],
+  wind: ['wind', 'The wind has dropped', 'The wind is strong'],
+  cloud: ['cloud', 'The sky has cleared', 'It is very cloudy'],
+  soil: ['sprout', 'The soil is drying out', 'The soil is soaked'],
+  tank: ['container', 'The water tank is low', 'The water tank is full'],
+  pond: ['waves', 'The pond is low', 'The pond is rising'],
+  motion: ['footprints', 'Nobody is moving', 'Someone is moving nearby'],
+  door: ['door-open', 'The door is closed', 'A door has opened'],
+  armed: ['bell', 'The alarm is off', 'The alarm is armed'],
+  occupied: ['house', 'Nobody is home', 'Someone is home'],
+  distance: ['ruler', 'Something is close to the sensor', 'Nothing is near the sensor'],
+  pot: ['sliders-horizontal', 'The dial is turned down', 'The dial is turned up'],
 };
 
-// Why a quest is needed now, e.g. { icon: '🌇', text: 'It is getting dark' }, or null.
+// Why a quest is needed now, e.g. { icon: 'sun-dim', text: 'It is getting dark' }, or null.
 export function situationReason(quest, env, calm = CALM_DAY) {
   const conditions = quest.conditions || [];
   if (!conditions.some((c) => evaluateCondition(c, env) !== evaluateCondition(c, calm)))

@@ -25,13 +25,13 @@ export function renderLabPanel(tab, ctx) {
             f.type +
             '</span><strong>' +
             f.title +
-            '</strong><small>Inspect → repair → test</small></button>',
+            '</strong><small>Inspect, repair, test</small></button>',
         )
         .join('') +
       (ctx.huntTitle
         ? '<button class="fault-card hunt-card" id="startHunt"><span>Spot the bugs</span><strong>' +
           esc(ctx.huntTitle) +
-          '</strong><small>Find 3 planted bugs → fix → test</small></button>'
+          '</strong><small>Find 3 planted bugs, fix them, test</small></button>'
         : '') +
       '</div><h4 class="fault-section">Security repairs</h4><p class="fault-section-note">Programs that work but are not safe on a network. Find the weakness, fix it, and pass the attack tests.</p><div class="fault-grid">' +
       securityCases
@@ -43,7 +43,7 @@ export function renderLabPanel(tab, ctx) {
             f.type +
             '</span><strong>' +
             f.title +
-            '</strong><small>Find the weakness → fix → test</small></button>',
+            '</strong><small>Find the weakness, fix it, test</small></button>',
         )
         .join('') +
       '</div>' +
@@ -85,7 +85,7 @@ export function renderLabPanel(tab, ctx) {
     updateResourcesPanel(ctx);
   } else if (tab === 'export') {
     $('benchContent').innerHTML =
-      '<div class="lab-panel"><div class="bench-heading"><div><h3>Take your project with you</h3><p>A ZIP package of the selected controller’s actual code, installed wiring, component list and test evidence.</p></div><div class="bench-actions"><button class="outline" id="importPackage">Import project…</button><button class="primary" id="downloadPackage">Download project ZIP</button></div></div><div class="export-contents">' +
+      '<div class="lab-panel"><div class="bench-heading"><div><h3>Take your project with you</h3><p>A ZIP package of the selected controller’s actual code, installed wiring, component list and test evidence.</p></div><div class="bench-actions"><button class="outline" id="importPackage">Import project…</button><button class="primary" id="downloadPackage">Download project ZIP</button></div></div><ul class="export-contents">' +
       [
         'Student source (.ino / .py)',
         'Wiring diagram (SVG)',
@@ -95,9 +95,9 @@ export function renderLabPanel(tab, ctx) {
         'Setup & hardware adaptation notes',
         'Resource assumptions & totals',
       ]
-        .map((s) => '<div>✓ ' + s + '</div>')
+        .map((s) => '<li>' + s + '</li>')
         .join('') +
-      '</div><p class="weather-readings-note">Virtual calibrated sensors, weather APIs, networking helpers and motor drivers need physical replacements. The package explains 3.3 V logic, resistors and external actuator power.</p>' +
+      '</ul><p class="weather-readings-note">Virtual calibrated sensors, weather APIs, networking helpers and motor drivers need physical replacements. The package explains 3.3 V logic, resistors and external actuator power.</p>' +
       '<section class="handin" aria-labelledby="handinTitle"><div><h3 id="handinTitle">Hand in your progress</h3><p>Download a progress report for your teacher: the quests you have passed, test attempts, hints used, where you are up to in the Guide, and your code. It is saved as a file on this device; nothing is sent online.</p></div><div class="handin-form"><label>Your name<input id="reportName" maxlength="80" autocomplete="name" value="' +
       esc(ctx.reportName) +
       '"></label><label><span>Class code <small>(optional)</small></span><input id="reportClass" maxlength="40" value="' +

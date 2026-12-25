@@ -31,7 +31,8 @@ import { conversationHTML } from '../public/ui/conversation-view.js';
 import { readPlayTarget, findPerson, besidePerson } from '../public/game/editor-play.js';
 import { WORLDS, worldSummaries, worldUrl } from '../public/game/custom-worlds.js';
 import { predictionHTML } from '../public/ui/prediction-view.js';
-import { declutterLabels } from '../public/world/world-labels.js';
+import { declutterLabels, nameNearLabels } from '../public/world/world-labels.js';
+import { icon, deviceIcon, badgeIcon } from '../public/ui/icons.js';
 import { attachAssist } from '../public/sim/editor-assist.js';
 import { simulateDay, dayLogQuestions, dayLogCSV } from '../public/sim/day-log.js';
 import { dayLogHTML } from '../public/ui/day-log-view.js';
@@ -443,6 +444,10 @@ function harness(
     worldUrl,
     predictionHTML,
     declutterLabels,
+    nameNearLabels,
+    icon,
+    deviceIcon,
+    badgeIcon,
     attachAssist,
     simulateDay,
     dayLogQuestions,
@@ -983,7 +988,7 @@ test('when the sun sets, residents ask for their lights and the quest panel says
     .click();
   assert.equal(h.api.state.mission, 0);
   assert.match(
-    h.document.getElementById('situationLine').textContent,
+    h.document.getElementById('situationLine').innerHTML,
     /It is getting dark, so Maya needs this now/,
   );
 });
@@ -1465,6 +1470,37 @@ test('resident name tags lift clear of room buttons, or hide, so rooms stay clic
   assert.equal(boxedIn.el.style.visibility, 'hidden');
   assert.ok(walls.every((w) => w.el.style.visibility === 'visible'));
 });
+test('in a view of the whole town only the names near the technician or the pointer are shown', () => {
+  const label = (x, quiet) => {
+    const classes = new Set();
+    return {
+      el: {
+        classList: {
+          contains: (c) => classes.has(c),
+          toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+        },
+      },
+      x,
+      y: 0,
+      visible: true,
+      priority: 3,
+      quiet,
+    };
+  };
+  const near = label(10, true),
+    far = label(500, true),
+    room = label(5, 'pointed'),
+    named = label(600, false),
+    all = [near, far, room, named],
+    dots = () => all.map((l) => l.el.classList.contains('is-dot'));
+  nameNearLabels(all, { from: { x: 0, y: 0 }, count: 1 });
+  assert.deepEqual(dots(), [false, true, true, false]);
+  nameNearLabels(all, { from: { x: 0, y: 0 }, count: 1, pointer: { x: 490, y: 0 } });
+  assert.deepEqual(dots(), [false, false, true, false], 'the one pointed at is named too');
+  assert.equal(far.pinned, true, 'and stays where it is, so a click lands on it');
+  nameNearLabels(all, { count: 1, pointer: { x: 4, y: 0 } });
+  assert.deepEqual(dots(), [true, true, false, false], 'a room waits for the pointer');
+});
 test('several device labels at one installation point fan out and all stay visible', () => {
   const h = harness();
   const el = () => ({
@@ -1612,7 +1648,7 @@ test('code checks appear under the editor, jump to the code, and clear when fixe
   input.dispatchEvent({ type: 'keydown', key: 'F8', preventDefault() {} });
   assert.equal(input.value.slice(input.selectionStart, input.selectionEnd), 'lightPin');
   assert.equal(h.document.getElementById('diagMessage').hidden, false);
-  assert.match(h.document.getElementById('diagMessage').textContent, /Light sensor \(GPIO 34\)/);
+  assert.match(h.document.getElementById('diagMessage').innerHTML, /Light sensor \(GPIO 34\)/);
   assert.match(h.document.getElementById('highlight').innerHTML, /diag-warning">lightPin</);
   input.value = code.replace('lightPin = 33', 'lightPin = ' + ldr.pin);
   input.dispatchEvent({ type: 'input' });
@@ -2115,7 +2151,7 @@ test('after passing, students check their understanding and earn XP for right fi
   assert.match(box().innerHTML, /less than/);
   assert.equal(h.document.getElementById('understandNext'), null, 'try again before moving on');
   pick('OFF');
-  assert.match(box().innerHTML, /✓ Correct\./);
+  assert.match(box().innerHTML, /Correct\./);
   assert.equal(h.api.state.xp, xp, 'no XP after a wrong first try');
   h.document.getElementById('understandNext').click();
   current++;
@@ -2826,7 +2862,7 @@ test('area markers and E at a building keep a free build, a challenge and a runn
   h.document.getElementById('freeBtn').click();
   marker('Factory floor').click();
   assert.equal(h.api.mission().title, 'Your smart world');
-  assert.equal(h.document.getElementById('freeBtn').textContent, '⚑ Back to quests');
+  assert.equal(h.document.getElementById('freeBtn').textContent, 'Back to quests');
   h.document.getElementById('freeBtn').click();
   installAndWire(h, 0);
   h.api.loadExample();
@@ -2847,16 +2883,16 @@ test('the Free build button always matches whether Free build is on', async () =
   const h = harness();
   const btn = h.document.getElementById('freeBtn');
   btn.click();
-  assert.equal(btn.textContent, '⚑ Back to quests');
+  assert.equal(btn.textContent, 'Back to quests');
   h.api.selectMission(1);
-  assert.equal(btn.textContent, '◇ Free build');
+  assert.equal(btn.textContent, 'Free build');
   btn.click();
   h.api.resumeLegacy();
-  assert.equal(btn.textContent, '◇ Free build');
+  assert.equal(btn.textContent, 'Free build');
   btn.click();
   h.api.state.completed = Object.fromEntries(missions.map((_, i) => [i, { xp: 0 }]));
   await h.api.enterLocation(locations[0].id);
-  assert.equal(btn.textContent, '◇ Free build');
+  assert.equal(btn.textContent, 'Free build');
 });
 test('a corrupt saved home quest or controller falls back instead of breaking Original home', async () => {
   for (const saved of [

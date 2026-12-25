@@ -1,5 +1,6 @@
 import { esc } from '../game/html.js';
 import { questionsFor, selectedRequest } from '../people/conversations.js';
+import { icon } from './icons.js';
 // Markup for a resident chat: messages, suggested questions, a free-text question and the
 // resident's other requests. Event wiring stays with the caller.
 export function conversationHTML(chat, playerName = 'You') {
@@ -52,7 +53,9 @@ export function conversationHTML(chat, playerName = 'You') {
           (r.index === chat.selectedIndex ? 'selected' : '') +
           '" data-chat-request="' +
           r.index +
-          '"><span>⚑</span><div><strong>' +
+          '"><span>' +
+          icon('flag') +
+          '</span><div><strong>' +
           esc(r.mission.title) +
           '</strong><small>' +
           esc(r.mission.area) +

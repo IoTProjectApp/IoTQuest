@@ -6,7 +6,7 @@ import { completions, applyCompletion, signatureAt, declaredSymbols } from './in
 // closes the list and starts a new line, so finishing a line never swaps the word just typed. Keys it handles are marked `assistHandled` so the editor's own Tab/Enter
 // handling leaves them alone.
 
-const KIND_ICON = { function: 'ƒ', keyword: 'K', constant: 'C', variable: 'x', pin: '⌁' };
+const KIND_ICON = { function: 'ƒ', keyword: 'K', constant: 'C', variable: 'x', pin: 'P' };
 
 // Caret position in pixels inside `host`: the editor is monospaced, so line × line height and
 // column × character width are exact.

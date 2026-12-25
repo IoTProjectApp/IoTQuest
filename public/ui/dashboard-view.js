@@ -90,7 +90,7 @@ export function dashboardHTML({
           '</span><strong>' +
           esc(q.title) +
           '</strong><small>' +
-          (passed[q.id] ? '✓ Passed' : 'Write → run → test') +
+          (passed[q.id] ? 'Passed' : 'Write, run, test') +
           '</small></button>',
       )
       .join('') +
@@ -105,7 +105,7 @@ export function dashboardHTML({
     '<section class="dash-phone" aria-label="Dashboard">' +
     (running
       ? ''
-      : '<p class="dash-empty">Run your program (▶ Run in the Code editor) to connect the dashboard.</p>') +
+      : '<p class="dash-empty">Run your program (Run in the Code editor) to connect the dashboard.</p>') +
     (widgets.some((w) => w.type === 'switch')
       ? '<div class="dash-controls">' +
         widgets

@@ -6,17 +6,20 @@
     <title>Custom world · IoT Quest</title>
     <script src="./channel.js"></script>
     <script src="./theme-init.js"></script>
+    <link rel="stylesheet" href="./tokens.css" />
     <link rel="stylesheet" href="./game.css" />
-    <link rel="stylesheet" href="./modern.css" />
-    <link rel="stylesheet" href="./themes.css" />
     <link rel="stylesheet" href="./world-play.css" />
     <link rel="icon" href="./favicon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <meta name="theme-color" content="#5260df" />
+    <meta name="theme-color" content="#f28c28" />
   </head>
   <body class="world-play">
     <header class="world-bar">
-      <a class="outline" id="back" href="./game.html">← Destinations</a>
+      <a class="text-btn" id="back" href="./game.html"
+        ><svg class="icon" width="16" height="16" aria-hidden="true">
+          <use href="./ui/line-icons.svg#arrow-left" /></svg
+        >Destinations</a
+      >
       <div class="world-title">
         <strong id="worldName">Custom world</strong>
         <small id="worldNote">Built in the IoT Quest World Builder</small>
@@ -31,8 +34,9 @@
         ></canvas>
         <div class="world-hint" id="hint" hidden></div>
         <div class="world-keys">
-          <b>WASD</b> or arrows walk · <b>Space</b> to jump · <b>drag</b> to look · <b>scroll</b> to
-          zoom · <b>E</b> to use
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span
+          ><span><kbd>Space</kbd> jump</span><span><kbd>E</kbd> use</span
+          ><span>Drag to look, scroll to zoom</span>
         </div>
         <div class="world-message" id="message" hidden></div>
       </div>

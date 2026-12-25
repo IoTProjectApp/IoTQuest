@@ -167,6 +167,8 @@ export function projectPoint(matrix, p, width, height) {
     x: (x * 0.5 + 0.5) * width,
     y: (-0.5 * y + 0.5) * height,
     visible: z >= -1 && z <= 1 && Math.abs(x) < 1.15 && Math.abs(y) < 1.15,
+    // In front of the camera, whether or not it is in the picture.
+    ahead: true,
   };
 }
 export function toWorld(p) {

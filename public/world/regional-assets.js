@@ -406,7 +406,7 @@ export function buildDestinationModel(id) {
     .map((o) => ({ mesh: o, base: [...o.pos] }));
   m.clouds = addClouds(m);
   m.sky = addSky(m);
-  m.wetSurface = box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0 });
+  m.wetSurface = box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0, wetFilm: true });
   return m;
 }
 

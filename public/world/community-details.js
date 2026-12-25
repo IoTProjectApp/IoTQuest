@@ -338,8 +338,9 @@ export function detailCommunity(model, { sim, origin, location, box, objects }) 
       for (let x = b.x - b.w / 2 + 0.8; x < b.x + b.w / 2; x += 1.4)
         detail(x, h / 2, b.z - b.d / 2 - 0.18, 0.055, h - 0.3, 0.08, '#84908d');
       for (let x = b.x - b.w / 2 + 2; x < b.x + b.w / 2 - 1; x += 4) {
-        detail(x, h - 0.85, front + 0.17, 2.8, 0.75, 0.08, '#87a7a7');
-        detail(x, h - 0.85, front + 0.23, 0.08, 0.85, 0.12, '#535e61');
+        // They come away with the wall they are set in.
+        roof(x, h - 0.85, front + 0.17, 2.8, 0.75, 0.08, '#87a7a7', { cutawayFacade: true });
+        roof(x, h - 0.85, front + 0.23, 0.08, 0.85, 0.12, '#535e61', { cutawayFacade: true });
       }
       detail(b.x + 5, 2.7, front + 0.18, 5.5, 0.7, 0.12, '#425359', { signText: b.name });
       if (b.type === 'warehouse') {

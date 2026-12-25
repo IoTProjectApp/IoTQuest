@@ -4,6 +4,7 @@ import { migrateNeighbourAreas } from './people/neighbour-profiles.js';
 import { civicLots } from './world/community-civic.js';
 import { residentialLots } from './world/community-residences.js';
 import { communityStations, COMMUNITY_ORIGIN } from './world/community-world.js';
+import { bridgeX, COURT, LANDMARK_AREA, landmarkPlace } from './world/landmark-places.js';
 import {
   residentsForSections,
   createGreetingTracker,
@@ -207,7 +208,7 @@ let world3d = null;
 // Free mode inside a recreation area, civic section or neighbour house names its own host.
 function freeAreaHost() {
   const meta = focusArea?.[3];
-  if (!(meta?.recreation || meta?.civicSection || meta?.regionalNeighbour))
+  if (!(meta?.recreation || meta?.civicSection || meta?.regionalNeighbour || meta?.landmark))
     return { area: 'House & garden', resident: 'Maya', role: 'Your creative companion' };
   const actor = world3d?.model.actors?.find((a) => a.community && a.area === focusArea[0]),
     lot = recreationLots.find((b) => b.type === meta.communityType);
@@ -224,9 +225,10 @@ const communityAreaNames = Object.fromEntries(
 // Without the 3D world (before it loads, or without WebGL) the areas still exist for quests and
 // installs; they lie beside the property, off the map, so renderAreas shows no marker for them.
 function nativeAreas() {
-  return (
-    world3d?.model.community?.areas ||
-    Object.entries(communityStations).map(([type, [name, x, z]]) => {
+  if (world3d?.model.community?.areas) return world3d.model.community.areas;
+  const landmark = fromWorld(bridgeX(false), COURT.z);
+  return [
+    ...Object.entries(communityStations).map(([type, [name, x, z]]) => {
       const p = fromWorld(COMMUNITY_ORIGIN.x + x, COMMUNITY_ORIGIN.z + z);
       return [
         name,
@@ -239,8 +241,9 @@ function nativeAreas() {
             : {}),
         },
       ];
-    })
-  );
+    }),
+    [landmarkPlace(state.activeLocation).name, landmark.x, landmark.y, { ...LANDMARK_AREA }],
+  ];
 }
 function allAreas() {
   return [...areas, ...nativeAreas()];
@@ -906,14 +909,22 @@ const keepCurrentProject = () => free || !!activeFault || running;
 function enterArea(name, { keepProject = false } = {}) {
   let a = allAreas().find((a) => a[0] === name);
   if (!a) return;
-  const native = a[3]?.communityType;
+  const native = a[3]?.communityType,
+    done = (i) => !!currentCompletions()[missionKey(i)],
+    here = (m) => m.communityQuest && m.area === name,
+    // The landmark has a run of quests: back there with one done, the next begins.
+    next = a[3]?.landmark ? activeMissions().findIndex((m, i) => here(m) && !done(i)) : -1;
   // Selecting a workstation uses the same immediate placement as home/garden areas.
   if (
     native &&
     !keepProject &&
-    (free || activeFault || !mission().communityQuest || mission().area !== name)
+    (free ||
+      activeFault ||
+      !mission().communityQuest ||
+      mission().area !== name ||
+      (next >= 0 && done(state.mission)))
   ) {
-    const index = activeMissions().findIndex((m) => m.communityQuest && m.area === name);
+    const index = next >= 0 ? next : activeMissions().findIndex(here);
     if (index >= 0) selectMission(index);
     else if ((a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation) && !free)
       $('freeBtn').click();
@@ -943,11 +954,16 @@ function enterArea(name, { keepProject = false } = {}) {
   $('world').focus();
   checkVisits();
 }
+const landscapeTip = () =>
+  world3d?.realm
+    ? world3d.realm.name +
+      ' · click it to work there' +
+      (world3d.realm.open ? ' · river valley · wildlife' : ' · floating isles · wildlife')
+    : 'Mountains · river valley · lake · wildlife';
 function setMapView() {
   $('world').classList.toggle('sky-view', view === 'sky');
   if (view === 'sky') $('worldTip').textContent = 'Drag to look around · scroll to zoom';
-  else if (view === 'landscape')
-    $('worldTip').textContent = 'Mountains · river valley · lake · wildlife';
+  else if (view === 'landscape') $('worldTip').textContent = landscapeTip();
   const a = focusArea,
     tx = a ? (50 - a[1]) * zoom : 0,
     ty = a ? (50 - a[2]) * zoom : 0;
@@ -1107,6 +1123,13 @@ $('expandWorld').onclick = () => {
 };
 let keys = new Set(),
   moveFrame = 0;
+// Ways only just pressed: a quick tap, over before the next frame, is still a step.
+const TAP_MS = 90,
+  pressed = new Map();
+function hold(dir) {
+  if (!keys.has(dir)) pressed.set(dir, performance.now());
+  keys.add(dir);
+}
 const directions = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -1131,7 +1154,12 @@ document.addEventListener('keydown', (e) => {
     return;
   if (directions[e.key]) {
     e.preventDefault();
-    keys.add(directions[e.key]);
+    hold(directions[e.key]);
+  }
+  // The space bar jumps, except on something it would press.
+  if (e.key === ' ' && canWalk() && !e.target.closest?.('button, a, summary, [role="button"]')) {
+    e.preventDefault();
+    if (!e.repeat) world3d?.jump();
   }
   if (e.key.toLowerCase() === 'e' && !$('modal').open) {
     e.preventDefault();
@@ -1144,13 +1172,32 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => keys.delete(directions[e.key]));
 window.addEventListener('blur', () => keys.clear());
+const canWalk = () => view !== 'sky' && !state.travelScreen && !$('modal').open;
+// Walks the technician for dt seconds the ways held down; with none, they come to a stop.
+function walk(dt) {
+  const now = performance.now(),
+    ways = new Set(canWalk() ? keys : []);
+  for (const [dir, at] of pressed) {
+    // Used at least once, however long the last frame took.
+    if (canWalk()) ways.add(dir);
+    if (now - at > TAP_MS) pressed.delete(dir);
+  }
+  if (!ways.size && !world3d.underWay) return;
+  const { x, y } = state.player;
+  state.player = world3d.steer(state.player, [...ways], dt, { reduced: state.reduced });
+  if (state.player.x === x && state.player.y === y) return;
+  updatePlayer();
+  checkResidentGreetings();
+}
 let visitFrame = 0;
 function movementFrame(t) {
   // Real elapsed time (up to half a second a frame), so a visitor arrives in about the same time
   // on a slow machine as on a fast one rather than walking in slow motion.
-  updateVisit(visitFrame ? Math.min(0.5, (t - visitFrame) / 1000) : 0);
+  const dt = visitFrame ? Math.min(0.5, (t - visitFrame) / 1000) : 0;
+  updateVisit(dt);
   visitFrame = t;
-  if (t - moveFrame > 30) {
+  if (world3d) walk(Math.min(0.25, dt));
+  else if (t - moveFrame > 30) {
     for (const dir of keys) move(dir, 0.55);
     moveFrame = t;
   }
@@ -1160,11 +1207,12 @@ requestAnimationFrame(movementFrame);
 document.querySelectorAll('[data-move]').forEach((b) => {
   b.onpointerdown = (e) => {
     e.preventDefault();
-    keys.add(b.dataset.move);
+    hold(b.dataset.move);
     b.setPointerCapture(e.pointerId);
   };
   b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.move);
 });
+$('jump').onclick = () => canWalk() && world3d?.jump();
 // Map-unit radius around an area point where E installs devices even if a resident is close by
 // (enterArea lands the technician 5 units from the point, beside that room's resident).
 const INSTALL_RADIUS = 6;
@@ -2102,7 +2150,8 @@ function installDialog(id) {
     free &&
     (focusArea?.[3]?.regionalNeighbour ||
       focusArea?.[3]?.civicSection ||
-      focusArea?.[3]?.recreation)
+      focusArea?.[3]?.recreation ||
+      focusArea?.[3]?.landmark)
   )
     $('installArea').value = focusArea[0];
   $('confirmInstall').onclick = () => {
@@ -3425,6 +3474,16 @@ function settings() {
     'Make yourself comfortable',
     '<label class="setting-row"><span>Appearance<small>Choose a theme or follow your device settings.</small></span><select id="themeSetting" aria-label="Appearance theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label class="setting-row"><span>Reduced motion<small>Keep effects visible without looping animations.</small></span><input id="reducedSetting" type="checkbox" ' +
       (state.reduced ? 'checked' : '') +
+      '></label><label class="setting-row"><span>Detailed graphics<small>' +
+      (world3d && world3d.renderer?.canDetail === false
+        ? 'Not available on this device: it has no graphics chip the browser can use.'
+        : 'Sunlight, shadows, leaves and weather. Turn off if the world feels slow.') +
+      '</small></span><input id="detailSetting" type="checkbox" ' +
+      (world3d && world3d.renderer?.canDetail === false
+        ? 'disabled'
+        : state.detailedGraphics !== false
+          ? 'checked'
+          : '') +
       '></label><label class="setting-row"><span>Code suggestions<small>Suggest names and show what each function needs while you type (Ctrl+Space to ask).</small></span><input id="suggestSetting" type="checkbox" ' +
       (state.codeSuggestions !== false ? 'checked' : '') +
       '></label><label class="setting-row"><span>Sound effects<small>Optional buzzer alerts. Sound is off by default.</small></span><input id="soundSetting" type="checkbox" ' +
@@ -3464,6 +3523,11 @@ function settings() {
   $('reducedSetting').onchange = () => {
     state.reduced = $('reducedSetting').checked;
     document.body.classList.toggle('reduced-motion', state.reduced);
+    save();
+  };
+  $('detailSetting').onchange = () => {
+    state.detailedGraphics = $('detailSetting').checked;
+    world3d?.renderer.setDetailed?.(state.detailedGraphics);
     save();
   };
   $('suggestSetting').onchange = () => {
@@ -3514,7 +3578,7 @@ function languageGuide() {
 function help() {
   modal(
     'Welcome to Willowbrook',
-    '<div class="guide"><p>You’re the neighborhood IoT technician. A little observation and a little code can make this home smarter.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; E interacts. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
+    '<div class="guide"><p>You’re the neighborhood IoT technician. A little observation and a little code can make this home smarter.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; the space bar jumps; E interacts. Balls, boxes, cones and buckets can be kicked and knocked over. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
   );
   $('guideLang').onclick = () => {
     $('modal').close();
@@ -4112,6 +4176,7 @@ function renderSectionResidents() {
           c.key.startsWith('worker:') ||
           c.key.startsWith('neighbour:') ||
           c.key.startsWith('openblock:') ||
+          c.key.startsWith('landmark:') ||
           c.key.startsWith('civic-section:'),
       ),
     )
@@ -4882,7 +4947,7 @@ function projectWorldLabels(engine) {
       : view === 'detail' || nearestArea().distance <= INSTALL_RADIUS
         ? 'Press E to install devices here'
         : view === 'landscape'
-          ? 'Mountains · river valley · lake · wildlife'
+          ? landscapeTip()
           : 'Drag to orbit · scroll to zoom';
     // Runs every frame: only touch the DOM when the tip actually changes.
     if ($('worldTip').textContent !== tip) $('worldTip').textContent = tip;
@@ -4928,9 +4993,16 @@ function projectWorldLabels(engine) {
   }
   // Labels are collected first, then declutterLabels decides which name tags fit on screen.
   const labels = [];
-  const place = (el, p, priority, maxDisplacement) => {
+  const place = (el, p, priority, maxDisplacement, keepInView = false) => {
     if (!el) return;
     const v = engine.project(p);
+    // Ahead but out of the picture: named at the edge nearest to it, so it can still be chosen.
+    if (keepInView && v.ahead) {
+      v.visible = true;
+      const half = el.offsetWidth / 2 + 8;
+      v.x = Math.max(half, Math.min(engine.width - half, v.x));
+      v.y = Math.max(el.offsetHeight + 8, Math.min(engine.height - 8, v.y));
+    }
     el.style.left = v.x + 'px';
     el.style.top = v.y + 'px';
     if (priority === undefined) el.style.visibility = v.visible ? 'visible' : 'hidden';
@@ -4954,7 +5026,7 @@ function projectWorldLabels(engine) {
     p[1] = 1.65 + (engine.model.floorHeight?.(p[0], p[2]) || 0);
     // Civic sections have their own buttons inside the building. In the overview, home rooms
     // stay at low priority so label decluttering, not a hard hide, keeps the town readable.
-    if (a[3]?.civicSection || (engine.communityView && a[3]?.communityType))
+    if (a[3]?.civicSection || (engine.communityView && a[3]?.communityType) || a[3]?.landmark)
       el.style.visibility = 'hidden';
     else place(el, p, engine.communityView ? 2 : 0);
   }
@@ -4998,6 +5070,7 @@ function projectWorldLabels(engine) {
     // household member only while visiting the technician.
     if (
       engine.communityView ||
+      (actor.id === 'landmark:keeper' && !engine.atLandmark) ||
       (isHousehold(actor.id) && !actor.present && activeConversation?.key !== actor.id)
     ) {
       if (residentEl) residentEl.style.visibility = 'hidden';
@@ -5049,14 +5122,16 @@ function projectWorldLabels(engine) {
       );
     }
   const communityTargets = $('communityWorldTargets');
-  communityTargets.hidden = !engine.communityView;
-  if (engine.communityView) {
+  // The landmark is named in the town's overview, and alone in the view out to it.
+  const { landmark } = engine.model;
+  communityTargets.hidden = !(engine.communityView || engine.landscapeView);
+  if (!communityTargets.hidden) {
     const sim = engine.model.community.sim;
     if (communityTargets.communitySimulation !== sim) {
       communityTargets.communitySimulation = sim;
       communityTargets.dataset.region = state.activeLocation;
       communityTargets.innerHTML =
-        sim.map.buildings
+        [...sim.map.buildings, ...(landmark ? [landmark] : [])]
           .map(
             (b) =>
               `<button class="world-device-target community-building-target" data-community-building="${esc(b.type)}" title="${esc(b.name)}">${esc(b.type === 'park' || b.type === 'playground2' ? b.district : b.name)}</button>`,
@@ -5081,6 +5156,20 @@ function projectWorldLabels(engine) {
         };
       });
     }
+    if (landmark)
+      place(
+        communityTargets.querySelector('[data-community-building="landmark"]'),
+        landmark.sign,
+        1.4,
+        undefined,
+        true,
+      );
+  }
+  if (engine.landscapeView)
+    for (const button of communityTargets.children)
+      if (button.dataset.communityBuilding !== 'landmark') button.style.visibility = 'hidden';
+  if (engine.communityView) {
+    const sim = engine.model.community.sim;
     const signal = communityTargets.querySelector('[data-community-signal]');
     signal.textContent = `${sim.signals.phase} · ${Math.ceil(sim.signals.remaining)}s`;
     place(signal, [engine.model.community.origin.x, 4, engine.model.community.origin.z], 6);
@@ -5091,6 +5180,7 @@ function projectWorldLabels(engine) {
     );
     communityTargets.querySelectorAll('[data-community-building]').forEach((button) => {
       const b = sim.map.buildings.find((b) => b.type === button.dataset.communityBuilding);
+      if (!b) return;
       // Placed before resident tags (2) so the buttons get first choice of the free space.
       place(
         button,
@@ -5232,11 +5322,11 @@ if (
   !/[?&]renderer=webgl(&|$)/.test(globalThis.location?.search || '') &&
   globalThis.IOTQUEST_RENDERER !== 'webgl'
 )
-  import('./world/world-renderer-three.js').then(
-    ({ ThreeWorldRenderer }) =>
+  import('./world/world-renderer-detailed.js').then(
+    ({ DetailedWorldRenderer }) =>
       startWorld((canvas) => {
         try {
-          return new ThreeWorldRenderer(canvas);
+          return new DetailedWorldRenderer(canvas, { detailed: state.detailedGraphics !== false });
         } catch (e) {
           console.warn('three.js renderer unavailable, using WebGL:', e.message);
           return null;

@@ -24,6 +24,11 @@ export const LOCKS = {
     name: 'Driveway',
     reason: 'The driveway runs from the garage to the street, so the car can still drive in.',
   },
+  landmark: {
+    name: 'Landmark',
+    reason:
+      "The city's landmark and the forecourt before it are built as one place, with the bridge that leads there.",
+  },
   terrain: {
     name: 'Hills',
     reason:

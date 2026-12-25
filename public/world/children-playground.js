@@ -122,10 +122,12 @@ export function buildChildrenPlayground(model, { b, origin, box }) {
   }
   // Small figures bring the playground to life without occupying its walking entrance.
   feature = 'children';
+  const friends = [];
   for (const [x, z, shirt, skin] of [
     [-0.5, 5.6, '#83a2bb', '#d2aa87'],
     [3.1, 5.5, '#ba92af', '#a77d5e'],
   ]) {
+    const from = furniture.length;
     add(x, 0.86, z, 0.3, 0.38, 0.25, shirt, { surface: 'fabric' });
     const head = model.sphere(origin.x + b.x + x, 1.19, origin.z + b.z + z, 0.17, skin, {
       community: true,
@@ -139,6 +141,7 @@ export function buildChildrenPlayground(model, { b, origin, box }) {
       add(x + side * 0.09, 0.29, z + 0.03, 0.14, 0.08, 0.2, '#445c66');
       add(x + side * 0.21, 0.83, z, 0.1, 0.3, 0.12, shirt, { surface: 'fabric' });
     }
+    friends.push({ head, meshes: furniture.slice(from) });
   }
   feature = 'lighting';
   add(-4.7, 1.5, 12, 0.1, 2.6, 0.1, '#708587', { solid: true });
@@ -158,5 +161,5 @@ export function buildChildrenPlayground(model, { b, origin, box }) {
     area: b.name,
     section: b.name,
   });
-  return { building: b, lamp, indicator, sections: [], furniture, features };
+  return { building: b, lamp, indicator, sections: [], furniture, features, friends };
 }

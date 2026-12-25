@@ -265,3 +265,50 @@ test('school classrooms and police office, parking and jail open as separate sec
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('the technician walks while a key is held, slides to a stop and can jump', async () => {
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    const { page, errors } = await openHome({ reducedMotion });
+    // Where they are on the mini map: their marker in the world moves with the camera too.
+    const place = () =>
+        page.evaluate(() => {
+          const { left, top } = document.getElementById('miniPlayer').style;
+          return [parseFloat(left), parseFloat(top)];
+        }),
+      apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]),
+      stopped = async () => {
+        let last,
+          now = await place();
+        for (let i = 0; i < 40 && (!last || apart(last, now) > 0); i++) {
+          await page.waitForTimeout(300);
+          [last, now] = [now, await place()];
+        }
+        assert.equal(apart(last, now), 0, 'comes to a stop');
+        return now;
+      };
+    const start = await place();
+    await page.locator('#worldCanvas').focus();
+    await page.keyboard.down('ArrowRight');
+    await page.waitForFunction(
+      (from) => Math.abs(parseFloat(document.getElementById('miniPlayer').style.left) - from) > 2,
+      start[0],
+    );
+    await page.keyboard.up('ArrowRight');
+    const there = await stopped();
+    assert.ok(apart(start, there) > 2, reducedMotion);
+    // A jump goes straight up: from the keyboard and from its button.
+    await page.keyboard.press('Space');
+    await page.locator('#jump').click();
+    const landed = await stopped();
+    assert.ok(apart(there, landed) < 0.01, `${there} and ${landed}`);
+    // A tap on an on-screen arrow is a step, even when it is over before the next frame.
+    await page.locator('[data-move="left"]').click();
+    await page.waitForFunction(
+      ([from, right]) =>
+        (parseFloat(document.getElementById('miniPlayer').style.left) - from) * right < -0.1,
+      [there[0], Math.sign(there[0] - start[0])],
+    );
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

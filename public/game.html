@@ -289,12 +289,12 @@
                   id="world"
                   tabindex="0"
                   role="application"
-                  aria-label="Game world. Move with arrow keys or WASD. Press E to interact, T to talk."
+                  aria-label="Game world. Move with arrow keys or WASD. Press Space to jump, E to interact, T to talk."
                 >
                   <canvas
                     id="worldCanvas"
                     tabindex="0"
-                    aria-label="Interactive 3D house and garden. Drag to orbit, scroll to zoom. Use WASD to walk."
+                    aria-label="Interactive 3D house and garden. Drag to orbit, scroll to zoom. Use WASD to walk and Space to jump."
                   ></canvas>
                   <div id="graphicsMessage" class="graphics-message" hidden></div>
                   <div class="map-layer" id="mapLayer">
@@ -369,13 +369,14 @@
                     <button data-move="up" aria-label="Move up">↑</button
                     ><button data-move="left" aria-label="Move left">←</button
                     ><button data-move="down" aria-label="Move down">↓</button
-                    ><button data-move="right" aria-label="Move right">→</button>
+                    ><button data-move="right" aria-label="Move right">→</button
+                    ><button id="jump" aria-label="Jump">⤒</button>
                   </div>
                 </div>
                 <div class="world-footer">
                   <span
-                    ><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk · drag to orbit
-                    <span class="foot-sep">·</span> <kbd>E</kbd> to interact
+                    ><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to walk · <kbd>Space</kbd> to
+                    jump · drag to orbit <span class="foot-sep">·</span> <kbd>E</kbd> to interact
                     <span class="foot-sep">·</span> <kbd>T</kbd> to talk</span
                   ><button class="text-btn world-talk" id="worldTalk" hidden></button
                   ><span id="worldTip">Drag to orbit · scroll to zoom</span>

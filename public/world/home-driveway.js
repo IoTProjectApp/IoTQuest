@@ -73,6 +73,23 @@ export function buildHomeDriveway(model) {
   }
 }
 
+// How high the driveway's surface is at a point, or 0 beside it: it slopes from the garage floor
+// down to the street, so people walking on it stand on it rather than in it.
+export function drivewayHeight(model, x, z) {
+  let height = 0;
+  for (const m of model.homeDriveway?.parts || []) {
+    if (m.surface !== 'asphalt') continue;
+    const [pitch, yaw] = m.rotation,
+      dx = x - m.pos[0],
+      dz = z - m.pos[2],
+      along = dx * Math.sin(yaw) + dz * Math.cos(yaw),
+      across = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    if (Math.abs(along) > m.size[2] / 2 || Math.abs(across) > m.size[0] / 2) continue;
+    height = Math.max(height, m.pos[1] - Math.tan(pitch) * along + m.size[1] / 2);
+  }
+  return height;
+}
+
 export function connectHomeDriveway(model, sim, origin) {
   const driveway = model.homeDriveway;
   if (!driveway || model.farm) return;

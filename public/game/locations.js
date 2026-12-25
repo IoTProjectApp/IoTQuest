@@ -3,6 +3,7 @@ import { extraLocations } from './destination-catalog.js';
 import { melbourneSuburbs } from './melbourne.js';
 import { victorianFarms } from '../world/farms.js';
 import { applyFarmQuest } from '../quests/farm-missions.js';
+import { landmarkWords } from '../quests/landmark-quests.js';
 import {
   CITY_SETTINGS,
   HOME_QUESTS,
@@ -195,6 +196,8 @@ function regionalBaseMissions(base, location, settings) {
     m.resident = location.names[m.resident] || m.resident;
     // Quests written in the Quest Editor keep their own words in every city.
     if (m.authored) return m;
+    // Each city's landmark is a building of its own.
+    if (m.landmarkQuest) return landmarkWords(m, location.id);
     if (m.weatherQuest || m.sectionQuest || m.communityQuest) {
       m.title = location.city + ' · ' + m.title;
       return m;

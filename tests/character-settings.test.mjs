@@ -118,7 +118,7 @@ test('the world plays each person with their set model, clothes and clips', () =
   assert.ok(player, 'the technician is drawn');
   withSettings(
     {
-      player: { model: 'Kate', outfit: { hat: null, top: '#2244aa' }, idle: 'Talking', rate: 2 },
+      player: { model: 'Kate', outfit: { pack: null, top: '#2244aa' }, idle: 'Talking', rate: 2 },
       [passenger]: { activity: 'AirSquat' },
     },
     () => {
@@ -126,9 +126,11 @@ test('the world plays each person with their set model, clothes and clips', () =
         tech = now.find((p) => p.key === 'player'),
         squatter = now.find((p) => p.key === passenger);
       assert.equal(tech.model, 'Kate');
-      assert.equal(tech.outfit.hat, undefined, 'hard hat off');
+      assert.equal(tech.outfit.pack, undefined, 'tool pack off');
       assert.equal(tech.outfit.top, '#2244aa');
-      assert.ok(tech.outfit.vest, 'the vest stays on');
+      assert.ok(tech.outfit.toolbelt, 'the tool belt stays on');
+      // Their uniform's top is Kate's own, so there is nothing for her to borrow.
+      assert.equal(tech.outfit.wardrobe.top, undefined);
       assert.ok(tech.clips.some((c) => c.name === 'Talking'));
       assert.deepEqual(
         squatter.clips.map((c) => c.name),

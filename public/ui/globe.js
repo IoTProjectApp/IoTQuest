@@ -1,5 +1,7 @@
 import { multiply, perspective, lookAt, projectPoint, clamp } from '../world/world-math.js';
 import { latLonPoint, radians, globePick, countryAt, countryCentre } from '../game/geography.js';
+import { isSoftwareRenderer } from '../world/world-renderer-webgl.js';
+import { Earth } from './earth.js';
 export function drawAtlas(ctx, features, width, height, selected = null) {
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = '#102a3b';
@@ -87,7 +89,16 @@ export class TravelGlobe {
     mapCanvas,
     features,
     locations,
-    { onSelect, onProject, isActive = () => true, reduced = () => false, onError, onRestore } = {},
+    {
+      onSelect,
+      onProject,
+      isActive = () => true,
+      reduced = () => false,
+      // Whether to draw the Earth as seen from space (earth.js), where the graphics chip allows.
+      detailed = () => false,
+      onError,
+      onRestore,
+    } = {},
   ) {
     this.canvas = canvas;
     this.mapCanvas = mapCanvas;
@@ -97,6 +108,9 @@ export class TravelGlobe {
     this.onProject = onProject;
     this.isActive = isActive;
     this.reduced = reduced;
+    this.detailed = detailed;
+    this.earth = null;
+    this.clock = 0;
     this.onError = onError;
     this.onRestore = onRestore;
     this.listeners = [];
@@ -209,6 +223,8 @@ export class TravelGlobe {
         vertex(i, j + 1);
       }
     this.count = positions.length / 3;
+    this.sphere = { positions, uvs };
+    this.arcPoints = [];
     const buffer = (data) => {
       let b = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, b);
@@ -247,6 +263,7 @@ export class TravelGlobe {
         const r = 1.84 + 0.27 * Math.sin((t / 40) * Math.PI);
         data.push(...v.map((x) => x * r));
       }
+      this.arcPoints.push(data);
       this.arcBuffers.push({
         pos: buffer(data),
         uv: buffer(new Array((data.length / 3) * 2).fill(0)),
@@ -255,6 +272,28 @@ export class TravelGlobe {
     }
     this.nodeBuffer = buffer(locations.flatMap((l) => latLonPoint(l.latitude, l.longitude, 1.86)));
     this.nodeUV = buffer(new Array(locations.length * 2).fill(0));
+    this.earth = null;
+    this.earthFailed = isSoftwareRenderer(gl);
+  }
+  // The realistic Earth, made the first time it is wanted; null keeps the plain globe.
+  realEarth() {
+    if (this.earthFailed || !this.detailed()) return null;
+    if (!this.earth)
+      try {
+        this.earth = new Earth(this.gl, {
+          ...this.sphere,
+          features: this.features,
+          arcs: this.arcPoints,
+          places: this.locations,
+          selected: this.selected,
+          centre: countryCentre,
+        });
+      } catch (error) {
+        console.warn('The plain globe is shown: ' + error.message);
+        this.earthFailed = true;
+        this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+      }
+    return this.earth;
   }
   uploadTexture() {
     const gl = this.gl;
@@ -403,7 +442,10 @@ export class TravelGlobe {
     const place = this.locations.find((l) => l.iso === this.selected) || countryCentre(feature);
     this.yaw = radians(place.longitude);
     this.pitch = clamp(radians(place.latitude) * 0.7, -1, 1);
-    if (this.gl && !this.contextLost) this.uploadTexture();
+    if (this.gl && !this.contextLost) {
+      this.uploadTexture();
+      this.earth?.select(this.selected);
+    }
     this.drawMap();
     this.wake();
   }
@@ -422,6 +464,7 @@ export class TravelGlobe {
     const dt = this.last ? Math.min(0.05, (time - this.last) / 1000) : 0;
     this.last = time;
     if (this.auto && !this.reduced()) this.yaw += dt * 0.075;
+    if (!this.reduced()) this.clock += dt;
     this.render();
     this.frameId = requestAnimationFrame(this.frame);
   }
@@ -429,7 +472,10 @@ export class TravelGlobe {
     const gl = this.gl,
       w = Math.max(1, this.canvas.clientWidth),
       h = Math.max(1, this.canvas.clientHeight),
-      dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      dpr = Math.min(2, globalThis.devicePixelRatio || 1),
+      earth = this.realEarth();
+    // The page puts space behind the realistic Earth (modern.css).
+    if (this.canvas.dataset) this.canvas.dataset.look = earth ? 'space' : 'plain';
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
@@ -437,13 +483,26 @@ export class TravelGlobe {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(this.program);
     const eye = [
       Math.sin(this.yaw) * Math.cos(this.pitch) * this.distance,
       Math.sin(this.pitch) * this.distance,
       Math.cos(this.yaw) * Math.cos(this.pitch) * this.distance,
     ];
     this.matrix = multiply(perspective(0.65, w / h, 0.1, 25), lookAt(eye, [0, 0, 0]));
+    if (earth)
+      earth.render({ matrix: this.matrix, eye, yaw: this.yaw, time: this.clock, scale: dpr });
+    else this.renderPlain(eye);
+    this.project(eye, w, h);
+  }
+  renderPlain(eye) {
+    const gl = this.gl;
+    gl.useProgram(this.program);
+    // The realistic Earth leaves these as it needs them.
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enableVertexAttribArray(this.p);
+    gl.enableVertexAttribArray(this.uv);
     gl.uniformMatrix4fv(this.u.uVP, false, this.matrix);
     gl.uniform3fv(this.u.uEye, eye);
     gl.uniform1i(this.u.uMap, 0);
@@ -463,6 +522,9 @@ export class TravelGlobe {
     for (const a of this.arcBuffers) draw(a.pos, a.uv, a.count, gl.LINE_STRIP);
     gl.uniform4fv(this.u.uColor, [0.75, 1, 0.85, 1]);
     draw(this.nodeBuffer, this.nodeUV, this.locations.length, gl.POINTS);
+  }
+  // Tells the page where each home is on screen, for its labels.
+  project(eye, w, h) {
     this.onProject?.(
       this.locations.map((l) => {
         const p = latLonPoint(l.latitude, l.longitude, 1.91),

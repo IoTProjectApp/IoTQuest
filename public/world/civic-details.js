@@ -61,7 +61,10 @@ export function detailCivicBuilding(model, { b, add }) {
         furniture(b.x + 5 + dx, 1.05, b.z + dz, 0.06, 0.06, 2.7, '#8ca2a2', { surface: 'steel' });
       }
       furniture(b.x + 7, 1.65, b.z + dz, 0.12, 2.8, 0.12, '#829594', { surface: 'steel' });
-      furniture(b.x + 7, 1.8, b.z + dz, 0.5, 0.5, 0.16, '#365d60', { surface: 'steel' });
+      furniture(b.x + 7, 1.8, b.z + dz, 0.5, 0.5, 0.16, '#365d60', {
+        surface: 'steel',
+        screen: 'pulse',
+      });
       for (const side of [-1, 1])
         detail(
           b.x + 7 + side * 0.12,
@@ -71,6 +74,7 @@ export function detailCivicBuilding(model, { b, add }) {
           0.035,
           0.015,
           '#89b6a0',
+          { screenGlare: true },
         );
       furniture(b.x + 2.8, 1.5, b.z + dz, 0.06, 2.5, 3.1, '#c4d9d0', { surface: 'fabric' });
     }

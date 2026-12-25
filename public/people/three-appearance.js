@@ -20,6 +20,8 @@ const HAIR = /Hair/i,
   EYES = /lash|Eye/i,
   SKIN = /Body|Face/i;
 const isHairlike = (m) => HAIR.test(m.name) || BEARD.test(m.name) || EYES.test(m.name);
+// A tone is how skin looks in the light; the surface itself is darker than that by this much.
+export const TONE_ON_SKIN = 0.72;
 const darker = (color) => '#' + new THREE.Color(color).multiplyScalar(0.6).getHexString();
 const smooth = THREE.MathUtils.smoothstep,
   clamp = THREE.MathUtils.clamp;
@@ -861,7 +863,9 @@ function skinMaterial(piece, { tone, beard }) {
     mean = meanSkin(piece),
     LUM = `vec3(${LUMA.join(', ')})`;
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.skinTone = { value: new THREE.Color(tone || '#ffffff') };
+    shader.uniforms.skinTone = {
+      value: new THREE.Color(tone || '#ffffff').multiplyScalar(TONE_ON_SKIN),
+    };
     shader.uniforms.skinMean = { value: mean };
     let vertex = shader.vertexShader,
       fragment = 'uniform vec3 skinTone;\nuniform float skinMean;\n' + shader.fragmentShader,

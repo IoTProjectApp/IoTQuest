@@ -11,7 +11,8 @@ import { worldSunlight } from '../../../public/world/world-materials.js';
 import { updateSky } from '../../../public/world/sky.js';
 import { multiply, perspective, lookAt, screenRay } from '../../../public/world/world-math.js';
 import { partBounds } from '../../../public/world/world-layout.js';
-import { terrainHeightAt, terrainSurface } from '../../../public/world-builder/terrain.js';
+import { terrainHeightAt } from '../../../public/world-builder/terrain.js';
+import { terrainGeometry, terrainMesh } from '../../../public/world-builder/terrain-mesh.js';
 
 const FOV = 0.82;
 const ACCENT = 0x4f9cf9;
@@ -152,12 +153,7 @@ export class WorldBuilderViewport {
     this.gltfGroup = new THREE.Group();
     this.renderer.world.add(this.gltfGroup);
     // The ground: one smooth mesh (terrainSurface), made again when the terrain changes.
-    this.terrainMesh = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
-    );
-    this.terrainMesh.receiveShadow = true;
-    this.terrainMesh.castShadow = true;
+    this.terrainMesh = terrainMesh();
     this.terrainKey = null;
     this.renderer.world.add(this.terrainMesh);
     this.renderer.scene.add(
@@ -397,19 +393,8 @@ export class WorldBuilderViewport {
     const key = t ? `${t.size}|${t.extent}|${t.heights.join()}|${t.paints.join()}` : '';
     if (!t || key === this.terrainKey) return;
     this.terrainKey = key;
-    const surface = terrainSurface(t),
-      g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(surface.positions, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(surface.normals, 3));
-    // three.js lights in linear colour: the surfaces' colours are sRGB.
-    const linear = surface.colors.map((c) =>
-      c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
-    );
-    g.setAttribute('color', new THREE.BufferAttribute(linear, 3));
-    g.setIndex(new THREE.BufferAttribute(surface.indices, 1));
-    g.computeBoundingSphere();
     this.terrainMesh.geometry.dispose();
-    this.terrainMesh.geometry = g;
+    this.terrainMesh.geometry = terrainGeometry(t);
   }
 
   // Loads and syncs any imported GLB/GLTF 3D models in the scene

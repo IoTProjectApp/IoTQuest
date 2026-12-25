@@ -30,6 +30,7 @@ import { CommunitySimulation } from './community-sim.js';
 import { residentialLots } from './community-residences.js';
 import { fromWorld } from './world-math.js';
 import { tagLooseParts } from './world-detach.js';
+import { addLandmarkCourt } from './landmark-court.js';
 
 // Place the original home in the town’s residential block.
 export const COMMUNITY_ORIGIN = { x: 24, z: 24 };
@@ -276,6 +277,8 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     for (const edge of edges) {
       if (
         id > edge.to ||
+        // People cross the car park itself.
+        (id + edge.to).includes('parking:entrance:') ||
         (edge.originalProperty && model.homeDriveway && !model.farm) ||
         !(
           id.includes(':entrance:') ||
@@ -447,13 +450,27 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     )
       ? 0.2
       : originalFloorHeight?.(x, z) || 0;
-  const warning = sphere(25, 3, 32, 0.35, '#777c71');
+  // Warning beacons, each on a banded post beside the doors of the loading bay, the factory and
+  // the shop.
+  const warning = sphere(21.8, 3, 32.8, 0.35, '#777c71');
   const warnings = [
     warning,
-    sphere(-25, 3, 36, 0.35, '#777c71'),
-    sphere(24, 3, -23.5, 0.25, '#777c71'),
+    sphere(-28.2, 3, 36.8, 0.35, '#777c71'),
+    sphere(35.9, 3, -22.6, 0.25, '#777c71'),
   ];
-  const monitor = box(-12.1, 1.8, 24, 0.15, 1.4, 2, '#385a62');
+  for (const {
+    pos: [x, , z],
+    size: [across],
+  } of warnings) {
+    const post = (y, w, h, color) =>
+      box(x - origin.x, y, z - origin.z, w, h, w, color, { shape: 'cylinder', surface: 'steel' });
+    post(0.26, 0.44, 0.14, '#4d585b');
+    for (let i = 0; i < 6; i++)
+      post(0.33 + 0.4 * (i + 0.5), 0.13, 0.4, i % 2 ? '#e2b23c' : '#3c4548');
+    post(3 - across / 2, across * 0.8, 0.12, '#4d585b');
+    post(3 + across / 2, across * 0.6, 0.06, '#4d585b');
+  }
+  const monitor = box(-12.1, 1.8, 24, 0.15, 1.4, 2, '#385a62', { screen: 'chart' });
   const gauge = box(-12, 1.8, 24, 0.16, 0.2, 0.9, '#83c99f');
   const civic = buildCivicBuildings(model, { sim, origin, box, objects });
   const recreation = buildRecreationAreas(model, { sim, origin, box });
@@ -464,8 +481,8 @@ export function addCommunityWorld(model, location, { streets } = {}) {
   const recreationPeople = addRecreationPeople(model, { recreation, origin, box, sphere });
   const busStops = buildBusStops(model, { sim, origin, box, sphere });
   // Background people a renderer may draw as rigged characters (see World3D.extraCharacter):
-  // passengers, parents, the gyms, the pool, the court and the football field. Children keep their
-  // figures. clip: an activity played on the spot; moving/still: clips by whether they move.
+  // passengers, parents, the gyms, the pool, the court, the football field and children at play and
+  // at school. clip: an activity played on the spot; moving/still: clips by whether they move.
   const outdoorGym = openBlocks.items.find((item) => item.people),
     football = openBlocks.items.find((item) => item.players),
     court = recreationPeople.find((g) => g.players),
@@ -538,6 +555,50 @@ export function addCommunityWorld(model, location, { streets } = {}) {
       clip: 'Breaststroke',
       still: 'TreadingWater',
     })),
+    // Children on the swings, the see-saw and the slide, who take their figures' own poses.
+    ...recreationPeople
+      .filter((g) => g.slider)
+      .flatMap((g) =>
+        [...g.swings.map((s) => s.child), ...g.seesaw, g.slider].map((p, i) => ({
+          key: `child:${g.type}:${i}`,
+          person: p,
+          woman: i % 2 === 0,
+          child: 0.64,
+          follows: true,
+        })),
+      ),
+    // Two friends talking by the sandpit.
+    ...recreation
+      .filter((item) => item.friends)
+      .flatMap((item) =>
+        item.friends.map(({ head, meshes }, i) => ({
+          key: `child:${item.building.type}:friend:${i}`,
+          woman: i === 1,
+          child: 0.7,
+          standIn: meshes,
+          still: i ? 'Talking' : 'Idle',
+          place: () => ({
+            x: head.pos[0],
+            y: head.pos[1] - 0.99,
+            z: head.pos[2],
+            angle: i ? Math.PI : 0,
+          }),
+        })),
+      ),
+    // The school's pupils, sat at their desks.
+    ...civic
+      .flatMap((building) => building.sections)
+      .flatMap((section) => section.students || [])
+      .map((s, i) => ({
+        key: `child:${s.id}`,
+        woman: i % 2 === 0,
+        child: 0.8,
+        standIn: s.parts,
+        clip: 'SittingIdle',
+        still: 'SittingIdle',
+        place: () => ({ x: s.parts[0].pos[0], y: 0.23, z: s.parts[0].pos[2], angle: 0 }),
+        hipsAt: () => [s.parts[0].pos[0] + 0.02, s.parts[0].pos[1] - 0.17, s.parts[0].pos[2]],
+      })),
   ];
   lights.push(...busStops.map((s) => s.lamp));
   const sections = civic.flatMap((building) => building.sections);
@@ -762,6 +823,7 @@ export function addCommunityWorld(model, location, { streets } = {}) {
       maxZ: Math.max(...placed.map((m) => m.pos[2])),
     },
   });
+  addLandmarkCourt(model, location?.id ?? model.cityId);
   // Whatever is still loose becomes an edit group of its own, or is marked as locked (and why).
   tagLooseParts(model);
   return model.community;
@@ -839,10 +901,11 @@ export function updateCommunityWorld(model, state, seconds) {
     const v = sim.vehicles[i];
     for (const m of Object.values(parts)) m.opacity = v ? 1 : 0;
     if (!v) return;
+    const at = sim.drawnAt(v);
     parts.shadow.opacity = 0.18;
     parts.shadow.size = [v.length + 0.2, 0.018, v.width + 0.3];
-    parts.shadow.pos = [origin.x + v.x, 0.135, origin.z + v.z];
-    parts.shadow.rotation = [0, -v.angle, 0];
+    parts.shadow.pos = [origin.x + at.x, 0.135, origin.z + at.z];
+    parts.shadow.rotation = [0, -at.angle, 0];
     const car = v.kind === 'car',
       truck = v.kind === 'truck';
     const paint = ['#768b89', '#c5c1ab', '#4e6c81', '#ac6955', '#899272'][v.id % 5];
@@ -861,11 +924,11 @@ export function updateCommunityWorld(model, state, seconds) {
     const place = (mesh, dx, y, dzLocal) => {
       const dz = dzLocal + kerbShift;
       mesh.pos = [
-        origin.x + v.x + Math.cos(v.angle) * dx - Math.sin(v.angle) * dz,
+        origin.x + at.x + Math.cos(at.angle) * dx - Math.sin(at.angle) * dz,
         y,
-        origin.z + v.z + Math.sin(v.angle) * dx + Math.cos(v.angle) * dz,
+        origin.z + at.z + Math.sin(at.angle) * dx + Math.cos(at.angle) * dz,
       ];
-      mesh.rotation = [0, -v.angle, 0];
+      mesh.rotation = [0, -at.angle, 0];
     };
     place(parts.shadow, 0, 0.135, 0);
     parts.body.size = [v.length, car ? 0.75 : 1.35, v.width];
@@ -913,7 +976,7 @@ export function updateCommunityWorld(model, state, seconds) {
       for (const axle of [-1, 1]) {
         const wheel = parts['wheel' + side + ':' + axle];
         place(wheel, axle * v.length * 0.3, 0.39, side * v.width * 0.47);
-        wheel.rotation = [Math.PI / 2, -v.angle, 0];
+        wheel.rotation = [Math.PI / 2, -at.angle, 0];
       }
       const headlight = parts['headlight' + side];
       place(headlight, v.length / 2 + 0.02, 0.82, side * v.width * 0.32);
@@ -926,19 +989,20 @@ export function updateCommunityWorld(model, state, seconds) {
     const p = sim.people[i];
     for (const mesh of Object.values(parts)) mesh.opacity = p ? 1 : 0;
     if (!p) return;
+    const at = sim.drawnAt(p);
     parts.shadow.opacity = 0.16;
     parts.shadow.size = [0.65, 0.015, 0.5];
-    parts.shadow.pos = [origin.x + p.x, 0.18, origin.z + p.z];
+    parts.shadow.pos = [origin.x + at.x, 0.18, origin.z + at.z];
     const walking = p.status === 'Walking',
       phase = walking && !state.reduced ? Math.sin(sim.time * 8 + p.id) : 0;
     const shirt = ['#72857c', '#ab7864', '#648396', '#9b9173', '#7a7189'][p.id % 5];
     const place = (mesh, side, y, ahead = 0) => {
       mesh.pos = [
-        origin.x + p.x - Math.sin(p.angle) * side + Math.cos(p.angle) * ahead,
+        origin.x + at.x - Math.sin(at.angle) * side + Math.cos(at.angle) * ahead,
         y,
-        origin.z + p.z + Math.cos(p.angle) * side + Math.sin(p.angle) * ahead,
+        origin.z + at.z + Math.cos(at.angle) * side + Math.sin(at.angle) * ahead,
       ];
-      mesh.rotation = [0, Math.PI / 2 - p.angle, 0];
+      mesh.rotation = [0, Math.PI / 2 - at.angle, 0];
     };
     place(parts.body, 0, 1.07);
     parts.body.color = shirt;

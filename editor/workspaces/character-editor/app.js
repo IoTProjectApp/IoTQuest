@@ -116,7 +116,7 @@ function lookOf(target) {
     // A model since removed plays them as built.
     model: knownModel(pick('model', base.model)) ? pick('model', base.model) : base.model,
     outfit: dressed(dressed(base.outfit, defaults.outfit), own.outfit),
-    appearance: { ...defaults.appearance, ...own.appearance },
+    appearance: { ...base.appearance, ...defaults.appearance, ...own.appearance },
     scale: base.scale,
     carry: base.carry,
     belt: base.belt,

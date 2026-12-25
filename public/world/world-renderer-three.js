@@ -20,7 +20,7 @@ import {
 
 // The game's shader with three.js's attribute names for the shape's vertices.
 const rename = (src) => src.replace(/\baPosition\b/g, 'position').replace(/\baNormal\b/g, 'normal');
-const ATTRIBUTES = [
+export const ATTRIBUTES = [
   ['iModel0', 0, 4],
   ['iModel1', 4, 4],
   ['iModel2', 8, 4],
@@ -125,6 +125,14 @@ export class ThreeWorldRenderer {
     if (celestial === 1) m.uniforms.uSkySun.value.set(...skySun);
     return m;
   }
+  // The steps of a frame that the detailed renderer (world-renderer-detailed.js) does its own way:
+  // the shape an object is drawn with at its size on screen, its instance values, and what it is.
+  keyFor(m, pixels) {
+    return geometryKey(m, pixels);
+  }
+  write(m, out, offset) {
+    writeInstance(m, out, offset);
+  }
   // The moon's own sun direction is one array per sky; each gets a material of its own.
   skySunId(skySun) {
     if (!this.skySuns.has(skySun)) this.skySuns.set(skySun, ++this.skySunCount);
@@ -162,6 +170,9 @@ export class ThreeWorldRenderer {
     // instances a geometry can draw the first time it is drawn, so a larger buffer swapped into
     // the old geometry would still only draw that many.
     if (!mesh.geometry.instances || mesh.geometry.instances.count < count) {
+      // The shape's own vertices are shared with other batches: disposing of them here would
+      // delete their buffers from under a batch still using them, which then would not draw.
+      for (const name of ['position', 'normal', 'uv']) mesh.geometry.deleteAttribute(name);
       mesh.geometry.dispose();
       mesh.geometry = new THREE.InstancedBufferGeometry();
       const capacity = Math.max(16, Math.ceil(count * 1.5)),
@@ -191,9 +202,15 @@ export class ThreeWorldRenderer {
   }
   render(frame) {
     this.dropRetired();
-    const u = this.uniforms,
-      { camera } = frame;
     this.three.setSize(frame.pixelWidth, frame.pixelHeight, false);
+    this.setUniforms(frame);
+    this.setCamera(frame);
+    this.setPeopleLight(frame);
+    this.fillBatches(frame, frustumTest(frame.matrix, frame.pixelScale));
+    this.three.render(this.scene, this.camera);
+  }
+  setUniforms(frame) {
+    const u = this.uniforms;
     this.clear.setRGB(...frame.fog, THREE.SRGBColorSpace);
     this.three.setClearColor(this.clear, 1);
     u.uViewProjection.value.fromArray(frame.matrix);
@@ -224,7 +241,9 @@ export class ThreeWorldRenderer {
         u.uLightRange.value[i] = lamp.range;
       }
     }
-    // The same camera as the frame's matrix, for three.js objects.
+  }
+  // The same camera as the frame's matrix, for three.js objects.
+  setCamera({ camera }) {
     this.camera.position.set(...camera.eye);
     this.camera.lookAt(...camera.target);
     this.camera.fov = (camera.fov * 180) / Math.PI;
@@ -233,8 +252,10 @@ export class ThreeWorldRenderer {
     this.camera.far = camera.far;
     this.camera.updateProjectionMatrix();
     this.world.scale.x = camera.mirrored ? -1 : 1;
-    // The same sun as the game's shader: its direction, colour and strength, dimmed at night.
-    const sun = frame.sun;
+  }
+  // The same sun as the game's shader: its direction, colour and strength, dimmed at night.
+  setPeopleLight(frame) {
+    const { sun, camera } = frame;
     this.sunLight.position
       .set(...camera.target)
       .addScaledVector(new THREE.Vector3(...sun.direction), 50);
@@ -247,9 +268,11 @@ export class ThreeWorldRenderer {
     this.skyLight.groundColor.setRGB(0.32, 0.3, 0.24, THREE.SRGBColorSpace);
     // Generous fill, as the game's own shader lights its scenes: people should read clearly.
     this.skyLight.intensity = 0.7 + 1.9 * frame.day;
-    // Visible objects, opaque and blended, with the shape each is drawn with at its size on screen.
-    const visible = frustumTest(frame.matrix, frame.pixelScale),
-      opaque = new Map(),
+  }
+  // Visible objects, opaque and blended, with the shape each is drawn with at its size on screen.
+  // visible: an object's radius on screen in pixels, or 0 to leave it out (see frustumTest).
+  fillBatches(frame, visible) {
+    const opaque = new Map(),
       transparent = [],
       keys = new Map();
     // People on screen and large enough to see: only they are loaded and drawn (skinning is the
@@ -258,14 +281,17 @@ export class ThreeWorldRenderer {
     const shown = (frame.characters || []).filter(
       (c) => visible({ pos: [c.x, c.y + 0.9, c.z], size: [1.2, 1.9, 1.2] }) >= 14,
     );
-    const hidden = this.characters.update(shown, frame.eye);
+    const hidden = this.characters.update(shown, frame.eye, {
+      step: frame.step,
+      ground: frame.ground,
+    });
     for (const m of frame.objects) {
       if (hidden.has(m)) continue;
       const alpha = (m.opacity ?? 1) * color(m.color)[3];
       if (alpha < 0.001) continue;
       const pixels = visible(m);
       if (!pixels) continue;
-      const key = geometryKey(m, pixels);
+      const key = this.keyFor(m, pixels);
       keys.set(m, key);
       if (alpha < 0.99) transparent.push(m);
       else {
@@ -282,11 +308,11 @@ export class ThreeWorldRenderer {
         mesh = this.batch(
           slot,
           keys.get(m0),
-          this.material(transparentPass, celestial, m0.skySun),
+          this.material(transparentPass, celestial, m0.skySun, keys.get(m0)),
           list.length,
         );
       const instances = mesh.geometry.instances;
-      list.forEach((m, i) => writeInstance(m, instances.array, i * INSTANCE_FLOATS));
+      list.forEach((m, i) => this.write(m, instances.array, i * INSTANCE_FLOATS));
       // Upload only the instances drawn this frame.
       instances.clearUpdateRanges();
       instances.addUpdateRange(0, list.length * INSTANCE_FLOATS);
@@ -317,7 +343,6 @@ export class ThreeWorldRenderer {
       run.push(m);
     }
     if (run.length) flush();
-    this.three.render(this.scene, this.camera);
   }
   dispose() {
     for (const mesh of this.slots.values()) mesh.geometry.dispose();

@@ -359,14 +359,22 @@ function buildOutdoorPlot(model, { b, origin, box }) {
     // Droplets: an inner ring arcs from the jet into the upper bowl, an outer ring spills from
     // the bowl's rim into the basin. Ripples spread across the basin.
     const droplet = () =>
-      add(0, -20, -2, 0.1, 0.22, 0.1, '#d4f1f2', { surface: 'water', rounded: false });
+      add(0, -20, -2, 0.1, 0.22, 0.1, '#d4f1f2', {
+        surface: 'water',
+        rounded: false,
+        fountainSpray: true,
+      });
     fountain = {
       centre: [origin.x + b.x, origin.z + b.z - 2],
       jet,
       inner: Array.from({ length: 14 }, droplet),
       outer: Array.from({ length: 22 }, droplet),
       ripples: Array.from({ length: 3 }, () =>
-        cylinder(0, 0.775, -2, 0.3, 0.01, '#e8f8f8', { opacity: 0, surface: 'water' }),
+        cylinder(0, 0.775, -2, 0.3, 0.01, '#e8f8f8', {
+          opacity: 0,
+          surface: 'water',
+          fountainRipple: true,
+        }),
       ),
     };
     model.colliders.push({ x: origin.x + b.x, z: origin.z + b.z - 2, w: 5, d: 5, community: true });

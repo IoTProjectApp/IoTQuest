@@ -25,7 +25,7 @@ function createRegionalModelBase(id) {
   m.region = id || 'legacy';
   m.floorHeight = (x, z) => (x > -13.1 && x < 1.4 && z > -11 && z < -1 ? 0.23 : 0);
   if (!id || id === 'legacy') {
-    m.wetSurface = m.box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0 });
+    m.wetSurface = m.box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0, wetFilm: true });
     m.clouds = addClouds(m);
     m.sky = addSky(m);
     m.pitchedRoof('#a8735a', { ridge: '#8b5d48' });
@@ -235,7 +235,7 @@ function createRegionalModelBase(id) {
     .map((o) => ({ mesh: o, base: [...o.pos] }));
   m.clouds = addClouds(m);
   m.sky = addSky(m);
-  m.wetSurface = box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0 });
+  m.wetSurface = box(0, 0.025, 3, 29, 0.005, 18, '#6c9296', { opacity: 0, wetFilm: true });
   addSectionResidents(m, locationById(id));
   addLandscape(m, locationById(id));
   return m;

@@ -213,7 +213,8 @@ const roughnessFor = (surface) => {
 // Objects smaller than this radius on screen use the simpler shapes; their curves are a few pixels.
 const LOW_DETAIL_PIXELS = 16;
 export const geometryKey = (m, pixels = Infinity) => {
-  const low = pixels < LOW_DETAIL_PIXELS;
+  // Balls and buckets lying about are small, but looked at: they stay round for longer.
+  const low = pixels < (m.loose ? LOW_DETAIL_PIXELS / 4 : LOW_DETAIL_PIXELS);
   if (m.bevel && m.shape === 'box') return low ? 'box' : bevelKey(m);
   if (roundedObject(m)) return low ? 'box' : 'roundedBox';
   return low && LOW_DETAIL_SHAPES.includes(m.shape) ? m.shape + ':low' : m.shape;

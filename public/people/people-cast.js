@@ -21,8 +21,6 @@ const UNIFORMED = {
   'worker:business-office:1': 'Louise',
 };
 
-// The technician, by the appearance chosen in the settings.
-export const TECHNICIAN = { '🧑‍🔧': 'Adam', '👩🏽‍🔧': 'Sophie', '👨🏻‍🔧': 'Alex' };
 // The household, by role. Sam's name (and so who plays them) depends on the destination.
 const HOUSEHOLD = {
   Maya: 'Elizabeth',
@@ -30,6 +28,8 @@ const HOUSEHOLD = {
   'section:Bedroom': 'Megan',
   'section:Living room': 'Bryce',
 };
+// Those cast by hand, who keep the look of the model they were given.
+export const HAND_CAST = (id) => id === 'Sam' || id in HOUSEHOLD || id in UNIFORMED;
 // Women among the residents: names, titled staff, and choices for names that could be either.
 const FEMALE_NAMES = new Set(
   (

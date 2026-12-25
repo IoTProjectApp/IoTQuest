@@ -401,6 +401,8 @@ export function overlaps(a, b, margin = 0.3) {
   }
   return true;
 }
+// Seconds simulated at a time.
+const STEP = 0.05;
 export class CommunitySimulation {
   constructor(location, layout) {
     this.map = createCommunity(location, layout);
@@ -507,10 +509,24 @@ export class CommunitySimulation {
   advance(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return;
     this.accumulator += seconds;
-    while (this.accumulator >= 0.05 - 1e-9) {
-      this.step(0.05);
-      this.accumulator -= 0.05;
+    while (this.accumulator >= STEP - 1e-9) {
+      for (const agent of [...this.vehicles, ...this.people])
+        agent.was = { x: agent.x, z: agent.z, angle: agent.angle };
+      this.step(STEP);
+      this.accumulator -= STEP;
     }
+  }
+  // Where to draw a vehicle or a walker: on its way between the last two steps, so it moves evenly
+  // however many frames are drawn to a step.
+  drawnAt({ x, z, angle, was }) {
+    if (!was || Math.hypot(x - was.x, z - was.z) > 3) return { x, z, angle };
+    const t = Math.min(1, Math.max(0, this.accumulator / STEP)),
+      turn = Math.atan2(Math.sin(angle - was.angle), Math.cos(angle - was.angle));
+    return {
+      x: was.x + (x - was.x) * t,
+      z: was.z + (z - was.z) * t,
+      angle: was.angle + turn * t,
+    };
   }
   startController(code, language) {
     this.controller = new Runtime(code, language, communityDevices);

@@ -20,6 +20,7 @@ function buildCloud(add, rand) {
       mesh: add('sphere', [0, 0, 0], [size * 1.4, size * 0.75, size], '#f6f8fa', {
         surface: 'plain',
         roughness: 1,
+        cloudPuff: true,
       }),
       local,
       base: false,
@@ -29,6 +30,7 @@ function buildCloud(add, rand) {
     mesh: add('sphere', [0, 0, 0], [scale * 2.8, scale * 0.35, scale * 1.1], '#dfe5ea', {
       surface: 'plain',
       roughness: 1,
+      cloudPuff: true,
     }),
     local: [0, -scale * 0.2, 0],
     base: true,

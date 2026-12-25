@@ -3,7 +3,7 @@
 // to program them so each output switches as the world's own program does. Progress is kept for
 // each world, apart from the game's own; a play-test from the editor (&editor-play) saves nothing.
 import * as THREE from './vendor/three.module.min.js';
-import { ThreeWorldRenderer } from './world/world-renderer-three.js';
+import { DetailedWorldRenderer } from './world/world-renderer-detailed.js';
 import { multiply, perspective, lookAt } from './world/world-math.js';
 import { worldSunlight } from './world/world-materials.js';
 import { updateSky } from './world/sky.js';
@@ -13,9 +13,12 @@ import { programReading } from './sim/signals.js';
 import { CLIPS, walkTime } from './people/character-clips.js';
 import { settingsFor, dressed } from './people/character-settings.js';
 import { knownModel } from './people/character-models.js';
-import { TECHNICIAN } from './people/people-cast.js';
-import { TECHNICIAN_OUTFIT } from './people/character-outfits.js';
+import { wornBy } from './people/townsfolk.js';
+import { technicianLook } from './people/character-outfits.js';
+import { TechnicianBody } from './world/technician-body.js';
 import { GLTFLoader } from './vendor/three-addons/GLTFLoader.js';
+import { terrainMesh } from './world-builder/terrain-mesh.js';
+import { terrainHeightAt } from './world-builder/terrain.js';
 import { esc } from './game/html.js';
 import { worldById, WORLD_ID } from './game/custom-worlds.js';
 import {
@@ -134,7 +137,7 @@ function play() {
   const canvas = $('view');
   let renderer = null;
   try {
-    renderer = new ThreeWorldRenderer(canvas);
+    renderer = new DetailedWorldRenderer(canvas, { detailed: game.detailedGraphics !== false });
   } catch (error) {
     $('message').textContent = 'This device could not start 3D graphics: ' + error.message;
     $('message').hidden = false;
@@ -143,7 +146,11 @@ function play() {
   const loader = new GLTFLoader(),
     models = new Map(),
     importedGroup = renderer ? new THREE.Group() : null;
-  if (importedGroup) renderer.world.add(importedGroup);
+  if (importedGroup) {
+    const ground = terrainMesh(world.terrain, { detailed: renderer.detailed });
+    ground.visible = world.layers?.find((l) => l.id === 'terrain')?.visible !== false;
+    renderer.world.add(importedGroup, ground);
+  }
   const modelSource = (asset) =>
     [asset.file, asset.url, asset.dataUrl].find(
       (s) =>
@@ -186,13 +193,17 @@ function play() {
   }
 
   // The technician: where they are, which way they face, and how far they have walked.
-  const player = { pos: [0, 0, 0], heading: 0, walked: 0, pace: 0 };
+  const player = { pos: [0, 0, 0], heading: 0, going: 0, walked: 0, pace: 0, stood: 0 },
+    // Their weight and speed (world/technician-body.js), except with reduced motion.
+    body = new TechnicianBody(),
+    still = matchMedia('(prefers-reduced-motion: reduce)');
   const look = { yaw: Math.PI, pitch: 0.42, distance: 7 };
   rebuild();
   player.pos = startPosition(world, scene.colliders);
   const keys = new Set();
   const set = settingsFor('player'),
-    technicianModel = (knownModel(set.model) && set.model) || TECHNICIAN[game.appearance] || 'Adam';
+    wears = technicianLook(game.appearance),
+    technicianModel = (knownModel(set.model) && set.model) || wears.model;
   // A simple figure until the rigged technician has loaded (or where it cannot).
   const standIn = [
     {
@@ -211,7 +222,9 @@ function play() {
     },
   ];
   function technician(t) {
-    const [x, y, z] = player.pos;
+    const [x, floor, z] = player.pos,
+      y = body.y ?? floor,
+      { hit, landed } = body.events();
     standIn[0].pos = [x, y + 0.75, z];
     standIn[1].pos = [x, y + 1.55, z];
     const loop = (name) => ({ name, time: (t * set.rate) % CLIPS[name].duration });
@@ -224,8 +237,15 @@ function play() {
       z,
       carry: game.color,
       scale: 1.15,
-      outfit: dressed(TECHNICIAN_OUTFIT, set.outfit),
-      appearance: set.appearance,
+      outfit: dressed(wornBy(technicianModel, wears.outfit), set.outfit),
+      appearance: { ...wears.appearance, ...set.appearance },
+      physical: true,
+      airborne: body.airborne,
+      reach: 1 + 0.35 * Math.max(0, Math.min(1, (body.speed - 1.9) / 2.3)),
+      holds: body.speed < 2.2 && !body.airborne,
+      reads: player.stood > 1.2,
+      ...(hit && { knock: [-hit.x * 0.75, -hit.z * 0.75] }),
+      ...(landed > 0.8 && { landed }),
       angle: Math.atan2(Math.cos(player.heading), Math.sin(player.heading)),
       clips:
         player.pace > 0.05
@@ -294,9 +314,15 @@ function play() {
       wet: Math.min(1, (environment.rain || 0) / 100),
       haze: fog * 0.85,
       fogOffset: Math.max(0, (1 - fog) * 45),
-      lights: scene.lamps.slice(0, 8),
+      lights: scene.lamps.slice(0, renderer.maxLamps || 8),
+      cloud: fog,
+      wind: Number(environment.wind) || 0,
+      rain: Math.max(0, Math.min(100, Number(environment.rain) || 0)),
+      clock: time / 1000,
       objects: [...scene.objects, ...standIn],
       characters: [person],
+      step: still.matches ? undefined : dt,
+      ground: (x, z) => terrainHeightAt(world.terrain, x, z),
     });
   }
 
@@ -309,25 +335,45 @@ function play() {
     if (keys.has('KeyS') || keys.has('ArrowDown')) forward -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) right += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) right -= 1;
-    const moving = forward || right;
-    player.pace += ((moving ? 1 : 0) - player.pace) * Math.min(1, dt * 8);
-    if (!moving) return;
     // Forward is away from the camera.
     const fx = -Math.sin(look.yaw),
-      fz = -Math.cos(look.yaw),
-      length = Math.hypot(forward, right),
-      dx = ((fx * forward - fz * right) / length) * 4.2 * dt,
-      dz = ((fz * forward + fx * right) / length) * 4.2 * dt,
+      fz = -Math.cos(look.yaw);
+    body.push(
+      { x: fx * forward - fz * right, z: fz * forward + fx * right },
+      dt,
+      still.matches,
+      4.2,
+    );
+    const { vx, vz } = body,
       before = player.pos;
-    player.pos = walkStep(world, scene.colliders, player.pos, dx, dz);
-    const moved = Math.hypot(player.pos[0] - before[0], player.pos[2] - before[2]);
-    player.walked += moved;
-    if (moved > 1e-4) player.heading = Math.atan2(dx, dz);
-    updateHint();
+    let moved = 0;
+    if (body.speed > 0.01) {
+      player.pos = walkStep(world, scene.colliders, player.pos, vx * dt, vz * dt);
+      const dx = player.pos[0] - before[0],
+        dz = player.pos[2] - before[2];
+      moved = Math.hypot(dx, dz);
+      // Stopped by something: no speed is left that way, and a hard knock is felt.
+      if (Math.abs(vx) > 0.5 && Math.abs(dx) < 1e-6) body.vx = 0;
+      if (Math.abs(vz) > 0.5 && Math.abs(dz) < 1e-6) body.vz = 0;
+      if (moved > 1e-4) player.going = Math.atan2(dx, dz);
+    }
+    body.rise(player.pos[1], dt, moved, still.matches);
+    const off = player.going - player.heading;
+    player.heading +=
+      Math.atan2(Math.sin(off), Math.cos(off)) * (still.matches ? 1 : 1 - Math.exp(-dt * 13));
+    // Longer strides the faster they go, as `reach` has it.
+    player.walked += moved / (1 + 0.35 * Math.max(0, Math.min(1, (body.speed - 1.9) / 2.3)));
+    player.pace += (Math.min(1, moved / dt) - player.pace) * Math.min(1, dt * 8);
+    player.stood = body.speed > 0.1 ? 0 : player.stood + dt;
+    if (moved > 1e-5) updateHint();
   }
   addEventListener('keydown', (e) => {
     if (typing() || e.metaKey || e.ctrlKey) return;
     if (e.code === 'KeyE') return use();
+    if (e.code === 'Space' && !e.target.closest?.('button, a, summary')) {
+      e.preventDefault();
+      if (!e.repeat) body.jump();
+    }
     if (/^(Key[WASD]|Arrow)/.test(e.code)) {
       keys.add(e.code);
       e.preventDefault();

@@ -5,8 +5,8 @@
 import { World3D } from '../../../public/world/world3d.js';
 import { CHARACTER_SETTINGS } from '../../../public/people/character-settings.js';
 import { isHousehold } from '../../../public/people/section-residents.js';
-import { WOMEN, castFor } from '../../../public/people/people-cast.js';
-import { outfitFor } from '../../../public/people/character-outfits.js';
+import { WOMEN } from '../../../public/people/people-cast.js';
+import { castingFor } from '../../../public/people/townsfolk.js';
 import { isOwn } from '../../../public/people/people-settings.js';
 
 // Clips that are walking or standing rather than an activity of their own.
@@ -121,6 +121,7 @@ export function findPeople(locationId = 'legacy') {
       group: groupOf(c.key),
       model: c.model,
       outfit: c.outfit || {},
+      appearance: c.appearance || {},
       scale: c.scale || 1,
       carry: c.carry,
       belt: c.belt,
@@ -135,13 +136,14 @@ export function findPeople(locationId = 'legacy') {
 // Someone added in the Character Editor (see public/people/people-settings.js), as the list shows them:
 // played and dressed as the game would cast a person of that id and name.
 export function ownEntry(person) {
-  const model = castFor(person.id, person.name);
+  const { model, outfit, appearance } = castingFor(person.id, person.name);
   return {
     id: person.id,
     name: person.name || 'New person',
     group: 'own',
     model,
-    outfit: outfitFor(person.id),
+    outfit,
+    appearance,
     scale: 1,
     activity: null,
     walk: WOMEN.includes(model) ? 'FemaleWalk' : 'Walking',

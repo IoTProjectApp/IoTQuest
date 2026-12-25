@@ -30,9 +30,49 @@ Players keep a whole offline copy of each deploy (`public/sw.js`). A new deploy 
 
 ### The three.js renderer and character models
 
-The world is drawn with three.js (`public/world/world-renderer-three.js`), which adds rigged, motion-captured people: the technician, residents, background people and the judo class (`public/people/three-characters.js`, `public/people/people-cast.js`, `public/people/judo-characters.js`). Children keep their jointed figures. The game's own WebGL renderer (`public/world/world-renderer-webgl.js`) draws the same world with jointed figures for everyone; it is used with `?renderer=webgl`, and whenever three.js cannot start (it needs WebGL 2). `RENDERER=webgl npm run test:browser` runs the browser tests on it (they run on three.js by default); CI runs each renderer in two parts side by side, and a final `browser` check (the one branch protection requires) passes only when all of them did.
+The world is drawn with three.js (`public/world/world-renderer-three.js`), which adds rigged, motion-captured people: the technician, residents, background people and the judo class (`public/people/three-characters.js`, `public/people/people-cast.js`, `public/people/judo-characters.js`). Children are the same kind of model, smaller. The game's own WebGL renderer (`public/world/world-renderer-webgl.js`) draws the same world with jointed figures for everyone; it is used with `?renderer=webgl`, and whenever three.js cannot start (it needs WebGL 2). `RENDERER=webgl npm run test:browser` runs the browser tests on it (they run on three.js by default); CI runs each renderer in two parts side by side, and a final `browser` check (the one branch protection requires) passes only when all of them did.
 
-Everyone is dressed for who they are (`public/people/character-outfits.js`, drawn by `public/people/three-outfits.js`): residents and background people have their own colours of shirt and trousers (some striped), so neighbours who share a model do not look like twins; the technician wears a hi-vis vest lettered "IoT TECH" and a hard hat; factory and loading-bay workers wear orange vests (and hard hats on the factory floor); some sports players wear caps and some passengers carry backpacks; the judo class wears white gis; and the hospital worker, the lifeguard and the office worker have a badge painted on their chest. Outfits are worked out from each model's pieces, bones and skin weights, so they fit any Mixamo character without editing the model files.
+#### Detailed graphics
+
+On a real graphics chip the world is drawn by `public/world/world-renderer-detailed.js`, which extends the three.js renderer: sun and moon shadows, sky light, reflections, corner shading, glow, leaves on trees and hedges, grass blades, planted flower beds, clouds, stars, rain, puddles and settled snow. Its shaders are in `detail-shaders.js`, and its surface and leaf textures are painted by the GPU when the game starts (`detail-textures.js`), so there is nothing to download. It reads the same objects as the other renderers, so quests, collisions and layouts are unaffected. If frames are slow it steps down through `LEVELS` (resolution, shadows, grass) by itself.
+
+It also draws some things its own way, in place of the plain ones or beside them:
+
+- **Vehicles** (`vehicle-shapes.js`, `vehicle-fleet.js`): cars, vans, trucks, buses and the emergency vehicles have shaped bodies, seats and a driver. Wheels roll as far as the vehicle has gone and steer into bends; brake lights, indicators, headlights at night, bus doors and beacons follow what the simulation is doing.
+- **Roofs** (`open-roofs.js`): with roofs cut away, only the building in view and any in front of it open up. The rest of the town keeps its roofs.
+- **Small movement** (`ambient-life.js`): washing tumbles, a pan steams, factory fans turn and leaves fall, near the camera only. Screens show moving pictures (`SCREEN` in `detail-shaders.js`; tag a mesh with `screen: 'code'`, `'chart'`, `'tv'` or `'pulse'`).
+
+All of it stops with reduced motion. Every renderer moves vehicles, people and the clock evenly between the simulation's steps (`drawnAt` in `community-sim.js`, `steadyClock` in `world3d.js`).
+
+Round the town lies scenery of its own (`public/world/realm/`), different in every city. It is only to look at, apart from the landmark (below): the town's objects, routes, collisions and devices stay where they are.
+
+- `landmarks.js` and `castles.js` hold one great building per city, each with parts that move. A city without one gets the gothic citadel, so add one here with a new city (`tests/realm.test.mjs` checks).
+- `scenes.js` gives each city its sky (violet, gold, blue or rose), its country (islands above the clouds, or an open valley) and what its garden is built round.
+- `country.js` makes the valleys: hills, river, woods, houses, skyline, boats, and the people or tram on the bridge. `realm-scene.js` makes the cliffs, bridge, islands and gardens.
+- `sculpt.js` builds the shapes, `realm-shaders.js` draws them, and `realm-view.js` adds them a few milliseconds at a time so that travelling does not stall.
+
+The **Landscape** view looks over the garden to the city's building.
+
+#### The landmark
+
+Each city's great building is also somewhere to work. Click it, or its name in the world or landscape view, and the technician goes to the forecourt before it, at the top of the bridge. Devices installed there work the building's lamps, its gate and its fountains. Its keeper has four quests (154–157, `public/quests/landmark-quests.js`), worded for that city's building; going back after passing one starts the next.
+
+`public/world/landmark-places.js` holds each building's name, keeper and lamps, and where the bridge and forecourt are; `landmark-court.js` builds the forecourt. Devices that cannot draw the detailed look get a simpler building in the same place, with the same quests. A new city needs an entry in `landmark-places.js` as well as in `landmarks.js` and `scenes.js` (`tests/town-life.test.mjs` checks).
+
+The destination globe has the same two looks: `public/ui/earth.js` draws the Earth from space, with coasts and borders from `countries.json`, painted deserts, mountains, forests and ice, made-up drifting cloud and the real bright stars.
+
+Software WebGL (some Chromebooks, and CI) and drivers that cannot run these shaders keep the plainer look, and players can choose it with **Settings → Detailed graphics**. `tests/browser/detailed-graphics.browser.mjs` draws both detailed looks, and three of the places, on CI's software WebGL, so a shader that does not compile fails the tests.
+
+Everyone is dressed for who they are (`public/people/character-outfits.js`, drawn by `public/people/three-outfits.js` and `three-gear.js`). There are three technicians to choose from in **Settings → Character appearance**, each with a uniform, gloves, tool pack, tool belt and toolbox, and two of them with a tablet (`TECHNICIANS`). Background people are cast by `public/people/townsfolk.js`: each gets a model, a skin tone and hair the model suits, clothes of their own colours and often some borrowed from another model, and it is worked out from who they are, so they look the same on every visit. Children are only ever played by young faces; teams wear kits and swimmers swimwear. The household and people in uniform keep the look they were made with (`HAND_CAST` in `people-cast.js`), as do factory and loading-bay workers their orange vests, and the judo class their white gis. Outfits are worked out from each model's pieces, bones and skin weights, so they fit any Mixamo character without editing the model files. The models' hair pictures are JPEGs, which cannot be clear, so `hair-cards.js` works out the gaps between strands from how dark they are.
+
+#### Physics
+
+- **The technician** (`public/world/technician-body.js`) gathers speed and takes a moment to stop, slides along walls, climbs steps, falls and can jump. Top speed is what it always was, and distances do not depend on the frame rate.
+- **Bodies** (`public/people/body-motion.js` for the sums, `three-body.js` for the bones): people lean into a run and out of a turn, rock when walked into, bend at the knees on landing, keep their feet where they stand while they turn, and look at whoever is near. Toolboxes swing and packs bounce. The nearest fifteen people have this; everyone else only plays their clips.
+- **Loose things** (`public/world/loose-things.js`): balls, boxes, parcels, cones and buckets can be kicked, pushed and knocked over. They fall, roll, bounce and stack, and sleep once they lie still. `loose-spots.js` says where they are put, always on free floor away from doors' and rooms' standing places. They never block the technician and no quest depends on them.
+- **People walked into** step aside and come back (`GivingWay`). This only moves how they are drawn: routes and the traffic simulation are unchanged.
+
+With reduced motion there is no lean, swing or gathering of speed; people simply move and stop. `tests/body-physics.test.mjs` and `tests/townsfolk.test.mjs` cover all this.
 
 three.js is vendored in `public/vendor/` (pinned in `package.json`; refresh with `node scripts/vendor-three.mjs`). The character models are **not in this repository**: Mixamo's terms allow its characters inside the game but not publishing the files on their own, so the converted models live in the private `IoTProjectApp/iotquest-models` and `node scripts/fetch-models.mjs` downloads the pinned version into `public/models/people` (git-ignored). It needs read access to that repository: your GitHub CLI login locally, or the `MODELS_TOKEN` secret on CI. Without the models the game draws its jointed figures and the model tests are skipped.
 
@@ -76,7 +116,7 @@ The game applies both when it builds each city. With no changes saved, every wor
 
 ## Explore, install, wire, program, test
 
-Choose a country and city using the rotating, zoomable globe or accessible 2D map. View regional inspiration, sources, weather and progress before travelling. WASD, arrows and on-screen controls move the technician; E interacts (at a room or garden installation point it installs devices) and T talks to the nearest resident. Select rooms or garden areas for detailed views. Device labels select their live circuit entries and related code. Every installed device gets its own spot in its room: on that room's floor (never through a doorway into the next), clear of furniture, away from where the resident and the technician stand, and about a metre from other devices (closer only in the smallest rooms). Adding a device never moves the others, and crowded labels fan out so each stays readable.
+Choose a country and city using the rotating, zoomable globe or accessible 2D map. View regional inspiration, sources, weather and progress before travelling. WASD, arrows and on-screen controls move the technician and Space jumps; E interacts (at a room or garden installation point it installs devices) and T talks to the nearest resident. Select rooms or garden areas for detailed views. Device labels select their live circuit entries and related code. Every installed device gets its own spot in its room: on that room's floor (never through a doorway into the next), clear of furniture, away from where the resident and the technician stand, and about a metre from other devices (closer only in the smallest rooms). Adding a device never moves the others, and crowded labels fan out so each stays readable.
 
 Install components, connect signal/power/ground and required resistors, then edit the starter program. Run, change conditions and watch outputs affect lights, fans, gates, irrigation, tanks and plants. Test checks normal conditions, thresholds and safety failures. Students write every line of code themselves, helped by the **Guide** beside the editor:
 

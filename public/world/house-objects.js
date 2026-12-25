@@ -122,8 +122,11 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
   box(-8.7, 0.79, -4.8, 0.35, 0.035, 0.6, '#333d40', metal);
   box(-8.7, 0.98, -4.8, 0.045, 0.35, 0.045, '#333d40', metal);
   round(-8.68, 1.42, -4.8, 0.055, 0.76, 1.28, '#222b30');
-  box(-8.647, 1.44, -4.8, 0.01, 0.66, 1.17, '#52727a', { roughness: 0.18 });
-  box(-8.638, 1.56, -4.94, 0.005, 0.18, 0.5, '#6d8990', { rotation: [0.08, 0, 0] });
+  box(-8.647, 1.44, -4.8, 0.01, 0.66, 1.17, '#52727a', { roughness: 0.18, screen: 'tv' });
+  box(-8.638, 1.56, -4.94, 0.005, 0.18, 0.5, '#6d8990', {
+    rotation: [0.08, 0, 0],
+    screenGlare: true,
+  });
 
   use('kitchen-cabinets');
   footprint(-5.8, -5.3, 3.95, 0.72);

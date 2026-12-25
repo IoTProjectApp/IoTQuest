@@ -734,6 +734,7 @@ export async function setupTravel({
         },
         isActive: () => getState().travelScreen,
         reduced: () => getState().reduced,
+        detailed: () => getState().detailedGraphics !== false,
         onError: (m) => {
           $('atlasMessage').textContent = m;
           mapMode(true);

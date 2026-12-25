@@ -8,6 +8,9 @@ import { MODEL_PIECES } from './character-wardrobe.js';
 import { appearanceScale } from './character-appearance.js';
 import { IMPORTED_CLIPS } from './character-clips.js';
 import { modelFile, modelHeight } from './character-models.js';
+import { openHair } from './hair-cards.js';
+import { BodyPhysics } from './three-body.js';
+import { toolbox } from './three-gear.js';
 
 // Rigged, animated people for the three.js renderer. The game describes each person every frame
 // and this draws them, loading each character model (public/models/people, converted from Mixamo
@@ -22,6 +25,11 @@ import { modelFile, modelHeight } from './character-models.js';
 // `wardrobe`, see character-outfits.js and character-wardrobe.js), appearance
 // (optional: height, build, skin, hair, beard and brows, see character-appearance.js) }.
 //
+// Also: child (true for a child's proportions), hipsAt ([x, y, z]: sat with their hips there, on a
+// chair of any height) and follow (a jointed figure from figures.js whose pose they take, limb by
+// limb, for things no clip shows, such as riding a swing); and physical (someone stood or walking,
+// whose body moves by physics as well as its clip while they are near the camera: three-body.js).
+//
 // Each model comes in full detail and a light version (-low, about 15% of the triangles): people
 // far from the camera use the light one, and on software WebGL everyone does, because skinning
 // every vertex on the CPU is what costs there.
@@ -30,7 +38,13 @@ const BASE = new URL('../models/people/', import.meta.url);
 // Distances (metres) at which a person changes to and from the light version; the gap keeps
 // someone near the boundary from flickering between the two.
 const FAR = 16,
-  NEAR = 13;
+  NEAR = 13,
+  // Within this, bodies have weight: see three-body.js.
+  PHYSICAL = 15,
+  // How long one frame may spend dressing people, in milliseconds, before the rest wait.
+  DRESSING_MS = 6,
+  // How many people out of sight are kept ready.
+  KEPT = 30;
 
 export class ThreeCharacters {
   // shadows: cast real shadows from the sun (a renderer with shadow maps on); otherwise each
@@ -42,6 +56,7 @@ export class ThreeCharacters {
     this.loader = new GLTFLoader();
     this.models = new Map();
     this.people = new Map();
+    this.goings = 0;
     // The world is drawn by the game's own shader, which cannot receive three.js shadows, so
     // each person's shadow falls on a patch of ground under them that shows only the shadow.
     // A soft round shade under everyone keeps them on the ground at night and under cloud too.
@@ -59,6 +74,7 @@ export class ThreeCharacters {
     this.outfits = new Outfits({ shadows });
     this.appearance = new Appearance({ shadows });
     this.wardrobe = new Wardrobe({ shadows });
+    this.physics = new BodyPhysics(this);
     this.clips = null;
   }
   // The animations, shared by everyone, load with the first person seen.
@@ -87,7 +103,11 @@ export class ThreeCharacters {
     if (!this.models.has(name)) {
       const entry = { promise: this.loader.loadAsync(new URL(name + '.glb', BASE).href) };
       entry.promise.then(
-        (gltf) => (entry.gltf = gltf),
+        (gltf) => {
+          // (Software WebGL keeps the solid cards: they are drawn small there, and cost less.)
+          if (!this.lowDetail) openHair(gltf.scene);
+          entry.gltf = gltf;
+        },
         (e) => {
           entry.failed = true;
           console.warn('Character model ' + name + ' did not load:', e.message);
@@ -133,6 +153,13 @@ export class ThreeCharacters {
       outfit: state.outfit,
     });
     this.appearance.apply(root, state.file, state.appearance);
+    const knot = state.outfit?.knot;
+    this.outfits.gear(
+      root,
+      state.file,
+      state.outfit,
+      knot ? this.appearance.hairMaterial('tail', knot) : null,
+    );
     const hips = root.getObjectByName('mixamorigHips');
     const person = {
       model: state.model,
@@ -171,25 +198,29 @@ export class ThreeCharacters {
     if (state.carry && hand) {
       root.updateMatrixWorld(true);
       const scale = hand.getWorldScale(new THREE.Vector3()).x;
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.34, 0.2, 0.14),
-        new THREE.MeshStandardMaterial({ color: state.carry, roughness: 0.55 }),
-      );
-      // Held by its handle below the hand.
+      const box = toolbox(state.carry, this.shadows);
+      // Held by its handle, in the fist: the hand's own y runs down to the fingers.
       box.scale.setScalar(1 / scale);
-      box.position.set(0, 0.16 / scale, 0);
+      box.position.set(0, 0.085 / scale, 0);
+      box.rotation.x = Math.PI;
       hand.add(box);
       person.carry = box;
+      person.carryColour = state.carry;
     }
     this.parent.add(root, person.shadow);
     return person;
   }
   // Draws this frame's people seen from eye (model space); returns the stand-in meshes the
   // renderer should leave out.
-  update(states, eye) {
+  // step: the seconds since the last frame (0 while the game is paused, undefined for no physics);
+  // ground: (x, z) => how high the floor is there.
+  update(states, eye, { step, ground = null } = {}) {
     const hidden = new Set(),
       seen = new Set();
     if (states.length) this.loadClips();
+    // Dressing someone takes a while, so a crowd is dressed over several frames: whoever is still
+    // waiting is drawn as they were before (or by their stand-in).
+    let spent = 0;
     for (const state of states) {
       let person = this.people.get(state.key);
       const distance = Math.hypot(state.x - eye[0], state.y - eye[1], state.z - eye[2]),
@@ -204,11 +235,25 @@ export class ThreeCharacters {
       // already shown, if any.
       if (!entry.gltf || !this.clips || !donors) {
         if (!person || person.model !== state.model) continue;
-      } else if (person?.file !== file) {
-        if (person) this.remove(state.key);
-        person = this.create({ ...state, file, donors }, entry.gltf);
-        person.file = file;
-        this.people.set(state.key, person);
+      } else if (
+        person?.file !== file ||
+        person.dress !== state.dress ||
+        (person.carry && person.carryColour !== state.carry)
+      ) {
+        if (spent > DRESSING_MS) {
+          if (!person || person.model !== state.model) continue;
+        } else {
+          const started = performance.now(),
+            // How their body is moving is theirs, whichever version of them is drawn.
+            body = person?.body;
+          if (person) this.remove(state.key);
+          person = this.create({ ...state, file, donors }, entry.gltf);
+          person.body = body;
+          person.file = file;
+          person.dress = state.dress;
+          this.people.set(state.key, person);
+          spent += performance.now() - started;
+        }
       }
       seen.add(state.key);
       person.root.visible = person.shadow.visible = true;
@@ -218,9 +263,8 @@ export class ThreeCharacters {
       person.root.scale.setScalar(scale);
       if (person.size) person.root.scale.multiply(new THREE.Vector3(...person.size));
       person.shadow.scale.setScalar(scale * (person.size?.[1] || 1));
-      if (person.carry && state.carry) person.carry.material.color.set(state.carry);
       // Models face +z; angle 0 faces +x.
-      person.root.rotation.y = Math.PI / 2 - state.angle;
+      person.root.rotation.set(0, Math.PI / 2 - state.angle, 0);
       for (const action of person.actions.values()) action.setEffectiveWeight(0);
       for (const { name, time, weight } of state.clips) {
         // An imported clip not here yet (or not downloaded) is stood out in the idle.
@@ -236,6 +280,11 @@ export class ThreeCharacters {
         action.time = Math.min(time, clip.duration);
       }
       person.mixer.update(0);
+      if (state.child) this.childlike(person);
+      if (state.follow) this.follow(person, state.follow);
+      else if (state.hipsAt) this.seat(person, state.hipsAt);
+      else if (state.physical && step !== undefined && !this.lowDetail && distance < PHYSICAL)
+        this.physics.apply(person, state, { dt: Math.min(0.05, step), ground });
       // The shadow follows the hips, which move away from the feet in a throw or a fall.
       person.root.updateMatrixWorld(true);
       const at = person.hips ? person.hips.getWorldPosition(new THREE.Vector3()) : null;
@@ -245,18 +294,102 @@ export class ThreeCharacters {
       person.shadow.position.set(at ? at.x : state.x, state.y + 0.07, at ? at.z : state.z);
       for (const mesh of state.standIn || []) hidden.add(mesh);
     }
-    for (const [key, person] of this.people)
-      if (!seen.has(key)) person.root.visible = person.shadow.visible = false;
+    this.leave(seen);
     return hidden;
+  }
+  // Hides whoever is not in this frame. The last few are kept as they are, for coming back to; the
+  // rest go, or a journey round the world would end with everyone met on the way still in memory.
+  leave(seen) {
+    for (const [key, person] of this.people)
+      if (seen.has(key)) person.gone = 0;
+      else {
+        person.root.visible = person.shadow.visible = false;
+        person.gone ||= ++this.goings;
+      }
+    const extra = this.people.size - seen.size - KEPT;
+    if (extra > 0)
+      [...this.people]
+        .filter(([, { gone }]) => gone)
+        .sort(([, a], [, b]) => a.gone - b.gone)
+        .slice(0, extra)
+        .forEach(([key]) => this.remove(key));
+  }
+  // A child's head is larger for their height.
+  childlike(person) {
+    person.head ??= person.root.getObjectByName('mixamorigHead');
+    person.head?.scale.setScalar(1.24);
+  }
+  // Where a bone is, and how it is turned, in the world's own space (which may be drawn mirrored).
+  place(bone) {
+    return this.parent.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+  }
+  turn(bone) {
+    const q = bone.quaternion.clone();
+    for (let o = bone.parent; o && o !== this.parent; o = o.parent) q.premultiply(o.quaternion);
+    return q;
+  }
+  // Turns a bone so the one further along the limb lies in the direction given.
+  aim(bone, next, direction) {
+    const now = this.place(next).sub(this.place(bone)).normalize(),
+      turned = this.turn(bone).premultiply(
+        new THREE.Quaternion().setFromUnitVectors(now, direction),
+      );
+    bone.quaternion.copy(this.turn(bone.parent).invert().multiply(turned));
+    bone.updateMatrixWorld(true);
+  }
+  bone(person, name) {
+    person.bones ??= {};
+    return (person.bones[name] ??= person.root.getObjectByName('mixamorig' + name));
+  }
+  // Moves someone so the tops of their legs are at a point.
+  seat(person, [x, y, z]) {
+    person.root.updateMatrixWorld(true);
+    const [left, right] = ['LeftUpLeg', 'RightUpLeg'].map((n) => this.bone(person, n));
+    if (!left || !right) return;
+    const at = this.place(left).add(this.place(right)).multiplyScalar(0.5);
+    person.root.position.add(new THREE.Vector3(x, y, z).sub(at));
+  }
+  follow(person, figure) {
+    person.root.updateMatrixWorld(true);
+    // Which way the lower end of one of the figure's parts points.
+    const down = ({ rotation: [pitch, yaw] }) =>
+      new THREE.Vector3(
+        -Math.sin(pitch) * Math.sin(yaw),
+        -Math.cos(pitch),
+        -Math.sin(pitch) * Math.cos(yaw),
+      );
+    const aim = (from, to, direction) => {
+      const [a, b] = [this.bone(person, from), this.bone(person, to)];
+      if (a && b) this.aim(a, b, direction);
+    };
+    aim('Hips', 'Neck', down(figure.torso).negate());
+    const tops = new THREE.Vector3();
+    for (const { side, thigh, shin } of figure.legs) {
+      const name = side < 0 ? 'Left' : 'Right';
+      aim(name + 'UpLeg', name + 'Leg', down(thigh));
+      aim(name + 'Leg', name + 'Foot', down(shin));
+      tops.addScaledVector(
+        new THREE.Vector3(...thigh.pos).addScaledVector(down(thigh), -thigh.size[1] / 2),
+        0.5,
+      );
+    }
+    for (const { side, upper, lower } of figure.arms) {
+      const name = side < 0 ? 'Left' : 'Right';
+      aim(name + 'Arm', name + 'ForeArm', down(upper));
+      aim(name + 'ForeArm', name + 'Hand', down(lower));
+    }
+    this.seat(person, tops.toArray());
   }
   remove(key) {
     const person = this.people.get(key);
     person.root.removeFromParent();
     person.shadow.removeFromParent();
-    for (const part of [person.belt, person.carry]) {
-      part?.geometry.dispose();
-      part?.material.dispose();
-    }
+    // Where its bones are is kept in a small texture of its own.
+    person.root.traverse((o) => o.isSkinnedMesh && o.skeleton.dispose());
+    person.belt?.geometry.dispose();
+    person.belt?.material.dispose();
+    // The toolbox's finish is shared by all the gear; its shape is its own.
+    person.carry?.traverse((o) => o.geometry?.dispose());
     this.people.delete(key);
   }
   dispose() {

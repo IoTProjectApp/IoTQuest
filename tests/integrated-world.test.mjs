@@ -140,7 +140,8 @@ test('furnished areas have distinct materials and preserve public routes and ins
   const { furnishingMaterials } = await import('../public/world/community-furnishings.js');
   const m = createRegionalModel('legacy'),
     c = addCommunityWorld(m);
-  for (const area of c.areas)
+  // The landmark's forecourt has fittings of its own (landmark-court.js).
+  for (const area of c.areas.filter((a) => !a[3].landmark))
     assert.ok(
       c.furnishings.groups.some((g) => g.area === area[0]),
       area[0],

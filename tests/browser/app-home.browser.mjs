@@ -126,16 +126,12 @@ test(
     await page.locator('[data-community-building="dojo"]').click();
     if (await page.locator('#closeModal').isVisible()) await page.locator('#closeModal').click();
     // Models load in the background once the dojo's people are first drawn.
-    const deadline = Date.now() + 60000;
-    while (models.size < 6 && Date.now() < deadline) await page.waitForTimeout(250);
-    assert.deepEqual([...models].sort(), [
-      'Adam',
-      'Bryce',
-      'Jody',
-      'Kate',
-      'Shannon',
-      'animations',
-    ]);
+    // (Others may too: the technician's, and those that lend passers-by their clothes.)
+    const deadline = Date.now() + 60000,
+      wanted = ['Adam', 'Bryce', 'Jody', 'Kate', 'Shannon', 'animations'],
+      missing = () => wanted.filter((name) => !models.has(name));
+    while (missing().length && Date.now() < deadline) await page.waitForTimeout(250);
+    assert.deepEqual(missing(), []);
     await settle(page);
     assert.deepEqual(errors, []);
   },

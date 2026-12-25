@@ -285,7 +285,7 @@ function buildPostOffice({ b, add, sphere, model, furniture }) {
   );
   furniture.push(add(b.x, 1.33, b.z - 4, 12.2, 0.06, 0.9, '#e3dccb'));
   for (const x of [-4, 0, 4]) {
-    furniture.push(add(b.x + x, 1.6, b.z - 4.2, 0.6, 0.4, 0.05, '#2e3d44'));
+    furniture.push(add(b.x + x, 1.6, b.z - 4.2, 0.6, 0.4, 0.05, '#2e3d44', { screen: 'chart' }));
     furniture.push(
       add(b.x + x, 1.95, b.z - 3.65, 0.9, 0.9, 0.03, '#b9d4da', { opacity: 0.5, surface: 'glass' }),
     );

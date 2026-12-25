@@ -22,6 +22,7 @@ import {
 } from '../public/people/section-residents.js';
 import { HOME_AREAS } from '../public/world/home-areas.js';
 import { toWorld, fromWorld } from '../public/world/world-math.js';
+import { bridgeX, COURT, LANDMARK_AREA, landmarkPlace } from '../public/world/landmark-places.js';
 import { visitRequest, visitEntry, stepToward } from '../public/people/household-visits.js';
 import { ADC_SIGNALS, ADC_SCALE, outputLevel } from '../public/sim/signals.js';
 import { checkPredictions } from '../public/quests/weather-quests.js';
@@ -349,6 +350,10 @@ function harness(
     nearestCharacter,
     toWorld,
     fromWorld,
+    bridgeX,
+    COURT,
+    LANDMARK_AREA,
+    landmarkPlace,
     visitRequest,
     visitEntry,
     stepToward,

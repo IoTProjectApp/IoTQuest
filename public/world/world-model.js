@@ -540,10 +540,15 @@ export function createWorldModel(variant = {}) {
     [-12, 9],
   ]) {
     tag('garden/flowers#');
-    box(x, 0.12, z, 1.7, 0.2, 1.2, '#d5cbb0');
+    // flower: which part of a flower bed this is, for the detailed renderer.
+    box(x, 0.12, z, 1.7, 0.2, 1.2, '#d5cbb0', { flower: 'bed' });
     for (let i = 0; i < 5; i++) {
-      cylinder(x - 0.6 + i * 0.27, 0.38, z + (i % 2) * 0.3, 0.035, 0.4, '#7c965d');
-      sphere(x - 0.6 + i * 0.27, 0.65, z + (i % 2) * 0.3, 0.13, i % 2 ? '#d6a080' : '#d6bd75');
+      cylinder(x - 0.6 + i * 0.27, 0.38, z + (i % 2) * 0.3, 0.035, 0.4, '#7c965d', {
+        flower: 'stem',
+      });
+      sphere(x - 0.6 + i * 0.27, 0.65, z + (i % 2) * 0.3, 0.13, i % 2 ? '#d6a080' : '#d6bd75', {
+        flower: 'head',
+      });
     }
   }
   tag();
@@ -598,7 +603,7 @@ export function createWorldModel(variant = {}) {
         0.45,
         0.025,
         '#b9dbe5',
-        { opacity: 0 },
+        { opacity: 0, raindrop: true },
       ),
     );
   return {

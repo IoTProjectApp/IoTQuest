@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { recolour, LUMA, linear, eachVertex } from './three-outfits.js';
+import { TONE_ON_SKIN } from './three-appearance.js';
 import { baseOf, changes, isTrim, pieceName, plan, regionsOf } from './character-wardrobe.js';
 
 // Changes a rigged character's own clothes (character-wardrobe.js), in its rest pose, before it
@@ -106,7 +107,11 @@ export class Wardrobe {
         this.skinned(
           piece,
           fabric,
-          this.cloth(kind === 'socks' ? base.socks : base.color, piece, borrowedOver),
+          this.cloth(
+            kind === 'socks' ? base.socks : (kind === 'bottom' && base.bottom) || base.color,
+            piece,
+            borrowedOver,
+          ),
         );
         for (const region of kind === 'full'
           ? ['top', 'bottom']
@@ -148,7 +153,7 @@ export class Wardrobe {
               return material;
             }),
           );
-        } else this.skinned(piece, bare, this.skin(skin || skinColour));
+        } else this.skinned(piece, bare, this.skin(skin || skinColour, !!skin));
         if (bare && under?.length) {
           covered.push(...under);
           coveredKey.push(`${piece.name}|${kind}`);
@@ -244,10 +249,16 @@ export class Wardrobe {
         }),
     );
   }
-  skin(color) {
+  // toned: a tone from the person's appearance, drawn as three-appearance.js draws it.
+  skin(color, toned) {
     return this.once(
-      `skin|${color}`,
-      () => new THREE.MeshStandardMaterial({ color, roughness: 0.62, side: THREE.DoubleSide }),
+      `skin|${color}|${toned}`,
+      () =>
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color(color).multiplyScalar(toned ? TONE_ON_SKIN : 1),
+          roughness: 0.62,
+          side: THREE.DoubleSide,
+        }),
     );
   }
   dispose() {
@@ -950,22 +961,27 @@ function limbProfile(chain, skins) {
 
 // Skin weights part way along an edge: both ends' bones, weighted by where, the strongest four.
 function blendWeights(skinIndex, skinWeight, a, b, t) {
-  const sum = new Map();
-  for (const [i, w] of [
-    [a, 1 - t],
-    [b, t],
-  ]) {
-    if (w <= 0) continue;
+  const top = [];
+  for (let end = 0; end < 2; end++) {
+    const i = end ? b : a,
+      share = end ? t : 1 - t;
+    if (share <= 0) continue;
     for (let k = 0; k < 4; k++) {
+      const weight = skinWeight.getComponent(i, k) * share;
+      if (weight <= 0) continue;
       const bone = skinIndex.getComponent(i, k),
-        weight = skinWeight.getComponent(i, k) * w;
-      if (weight > 0) sum.set(bone, (sum.get(bone) || 0) + weight);
+        same = top.find((one) => one[0] === bone);
+      if (same) same[1] += weight;
+      else top.push([bone, weight]);
     }
   }
-  const top = [...sum].sort((x, y) => y[1] - x[1]).slice(0, 4),
-    total = top.reduce((t, [, w]) => t + w, 0) || 1;
+  if (top.length > 1) top.sort((x, y) => y[1] - x[1]);
+  top.length = Math.min(4, top.length);
+  let total = 0;
+  for (const one of top) total += one[1];
+  for (const one of top) one[1] /= total || 1;
   while (top.length < 4) top.push([0, 0]);
-  return top.map(([bone, w]) => [bone, w / total]);
+  return top;
 }
 
 // Gathers triangles' corners into a skinned geometry.
@@ -980,11 +996,10 @@ class Builder {
   push(p, n, uv, weights) {
     this.position.push(p.x, p.y, p.z);
     this.normal.push(n.x, n.y, n.z);
-    this.uv.push(...uv);
-    for (const [bone, w] of weights) {
-      this.skinIndex.push(bone);
-      this.skinWeight.push(w);
-    }
+    this.uv.push(uv[0], uv[1]);
+    const [a, b, c, d] = weights;
+    this.skinIndex.push(a[0], b[0], c[0], d[0]);
+    this.skinWeight.push(a[1], b[1], c[1], d[1]);
   }
   build() {
     if (this.position.length < 9) return null;
@@ -1005,78 +1020,116 @@ class Builder {
 // the surface, so the garment moves out as cloth would rather than tearing.
 export function clear(geometry, under, room = 0.007) {
   const CELL = 0.03,
-    cells = new Map(),
-    key = (x, y, z) => `${x},${y},${z}`,
-    cellOf = (v) => [Math.floor(v.x / CELL), Math.floor(v.y / CELL), Math.floor(v.z / CELL)];
+    // A cell's place as one number (models are a few metres across at most).
+    cellAt = (x, y, z) => ((x + 512) * 1024 + (y + 512)) * 1024 + (z + 512),
+    { position, normal } = geometry.attributes,
+    count = position.count;
+  geometry.computeBoundingBox();
+  const near3 = geometry.boundingBox.clone().expandByScalar(CELL * 2);
+  geometry.boundingBox = null;
+  // The surfaces beneath, by cell: only those anywhere near the garment.
+  const cells = new Map(),
+    below = [],
+    p = new THREE.Vector3(),
+    f = new THREE.Vector3(),
+    // Corners shared by several faces are there once for each: one will do.
+    first = new Map();
   for (const { geometry: g, world } of under) {
-    const { position, normal } = g.attributes,
+    const { position: at, normal: way } = g.attributes,
       turn = new THREE.Matrix3().getNormalMatrix(world);
-    if (!normal) continue;
-    for (let i = 0; i < position.count; i++) {
-      const p = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(world),
-        n = new THREE.Vector3().fromBufferAttribute(normal, i).applyMatrix3(turn).normalize(),
-        k = key(...cellOf(p));
-      if (!cells.has(k)) cells.set(k, []);
-      cells.get(k).push(p, n);
+    if (!way) continue;
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(world);
+      if (!near3.containsPoint(p)) continue;
+      f.fromBufferAttribute(way, i).applyMatrix3(turn).normalize();
+      const mark = p.x * 7919.3 + p.y * 104729.7 + p.z * 1299709.1 + f.x * 3.1 + f.y * 5.7 + f.z,
+        same = first.get(mark);
+      if (
+        same !== undefined &&
+        below[same] === p.x &&
+        below[same + 1] === p.y &&
+        below[same + 2] === p.z &&
+        below[same + 3] === f.x &&
+        below[same + 4] === f.y &&
+        below[same + 5] === f.z
+      )
+        continue;
+      first.set(mark, below.length);
+      const k = cellAt(Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL));
+      let list = cells.get(k);
+      if (!list) cells.set(k, (list = []));
+      list.push(below.length);
+      below.push(p.x, p.y, p.z, f.x, f.y, f.z);
     }
   }
-  const { position, normal } = geometry.attributes,
-    count = position.count;
   // The surface's points: corners at the same place are one point, facing their average way.
   const ids = new Int32Array(count),
     byPlace = new Map(),
     points = [],
     facing = [];
   for (let i = 0; i < count; i++) {
-    const p = new THREE.Vector3().fromBufferAttribute(position, i),
-      k = `${Math.round(p.x * 1e5)},${Math.round(p.y * 1e5)},${Math.round(p.z * 1e5)}`;
-    if (!byPlace.has(k)) {
-      byPlace.set(k, points.length);
-      points.push(p);
+    p.fromBufferAttribute(position, i);
+    // Across and up as one number, then front to back.
+    const xy = Math.round(p.x * 1e5) * 4e6 + Math.round(p.y * 1e5),
+      z = Math.round(p.z * 1e5);
+    let column = byPlace.get(xy);
+    if (!column) byPlace.set(xy, (column = new Map()));
+    let id = column.get(z);
+    if (id === undefined) {
+      column.set(z, (id = points.length));
+      points.push(p.clone());
       facing.push(new THREE.Vector3());
     }
-    ids[i] = byPlace.get(k);
-    facing[ids[i]].add(new THREE.Vector3().fromBufferAttribute(normal, i));
+    ids[i] = id;
+    facing[id].add(f.fromBufferAttribute(normal, i));
   }
   for (const n of facing) n.normalize();
   const n = points.length,
-    need = new Float32Array(n),
-    d = new THREE.Vector3();
+    need = new Float32Array(n);
   for (let v = 0; v < n; v++) {
-    const p = points[v],
-      [cx, cy, cz] = cellOf(p);
+    const { x, y, z } = points[v],
+      out3 = facing[v],
+      cx = Math.floor(x / CELL),
+      cy = Math.floor(y / CELL),
+      cz = Math.floor(z / CELL);
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (let dz = -1; dz <= 1; dz++) {
-          const list = cells.get(key(cx + dx, cy + dy, cz + dz));
+          const list = cells.get(cellAt(cx + dx, cy + dy, cz + dz));
           if (!list) continue;
-          for (let j = 0; j < list.length; j += 2) {
-            const q = list[j],
-              m = list[j + 1];
-            d.subVectors(p, q);
-            const out = d.dot(m);
+          for (const j of list) {
+            const mx = below[j + 3],
+              my = below[j + 4],
+              mz = below[j + 5];
+            let ax = x - below[j],
+              ay = y - below[j + 1],
+              az = z - below[j + 2];
+            const out = ax * mx + ay * my + az * mz;
             // Beneath: just under or just over it, and close across it. (Anything deeper is another
             // part of the body, and the base layer is drawn behind borrowed clothes anyway.)
             if (out > 0.02 || out < -0.012) continue;
-            if (d.addScaledVector(m, -out).lengthSq() > 0.012 * 0.012) continue;
+            ax -= mx * out;
+            ay -= my * out;
+            az -= mz * out;
+            if (ax * ax + ay * ay + az * az > 0.012 * 0.012) continue;
             // How far out along the garment's own facing to be `room` outside it.
-            const push = (room - out) / Math.max(0.35, facing[v].dot(m));
+            const push = (room - out) / Math.max(0.35, out3.x * mx + out3.y * my + out3.z * mz);
             if (push > need[v]) need[v] = push;
           }
         }
   }
   // Neighbours across the faces.
-  const near = Array.from({ length: n }, () => new Set());
-  for (let i = 0; i + 2 < count; i += 3)
-    for (const [a, b] of [
-      [ids[i], ids[i + 1]],
-      [ids[i + 1], ids[i + 2]],
-      [ids[i + 2], ids[i]],
-    ])
-      if (a !== b) {
-        near[a].add(b);
-        near[b].add(a);
-      }
+  const near = Array.from({ length: n }, () => []),
+    join = (a, b) => {
+      if (a === b) return;
+      if (!near[a].includes(b)) near[a].push(b);
+      if (!near[b].includes(a)) near[b].push(a);
+    };
+  for (let i = 0; i + 2 < count; i += 3) {
+    join(ids[i], ids[i + 1]);
+    join(ids[i + 1], ids[i + 2]);
+    join(ids[i + 2], ids[i]);
+  }
   // Spread (so the cloth round a ridge lifts with it), then smooth, never below what is needed.
   let push = Float32Array.from(need);
   for (let pass = 0; pass < 1; pass++) {
@@ -1100,7 +1153,7 @@ export function clear(geometry, under, room = 0.007) {
   for (let i = 0; i < count; i++) {
     const v = ids[i];
     if (push[v] <= 0) continue;
-    const p = points[v].clone().addScaledVector(facing[v], Math.min(push[v], 0.012));
+    p.copy(points[v]).addScaledVector(facing[v], Math.min(push[v], 0.012));
     position.setXYZ(i, p.x, p.y, p.z);
   }
   position.needsUpdate = true;
@@ -1118,6 +1171,26 @@ export function mainBones(root) {
 // root's space, skinned to mainBones(root). own: root's pieces it replaces (their girth is what it
 // is fitted to); bodies: root's skin pieces, for girth where root wore nothing. Null if it uses a
 // bone root has nowhere near.
+// Which corners of a mesh each bone holds the most of: { [bone's name]: [corner, …] }.
+const heldBy = new WeakMap();
+function cornersOf(mesh, name) {
+  const { geometry, skeleton } = mesh;
+  let held = heldBy.get(geometry);
+  if (!held) {
+    heldBy.set(geometry, (held = new Map()));
+    const { skinIndex, skinWeight } = geometry.attributes,
+      names = skeleton.bones.map((b) => primary(b?.name || ''));
+    for (let i = 0; i < skinIndex.count; i++) {
+      let best = 0;
+      for (let j = 1; j < 4; j++)
+        if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, best)) best = j;
+      const bone = names[skinIndex.getComponent(i, best)] ?? '';
+      if (!held.has(bone)) held.set(bone, []);
+      held.get(bone).push(i);
+    }
+  }
+  return held.get(name) || [];
+}
 export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
   const g = piece.geometry,
     { position, normal, skinIndex, skinWeight } = g.attributes,
@@ -1138,6 +1211,8 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
       bone = bone.parent?.isBone ? bone.parent : null;
     return bone ? primary(bone.name) : null;
   };
+  // The bones this piece is skinned to, by their number in it, as bones root has.
+  const names = piece.skeleton.bones.map((b) => usable(primary(b?.name || '')));
   const inverse = new Map(),
     world = (bones, name) => bones.get(name).matrixWorld,
     inv = (name) => {
@@ -1157,13 +1232,8 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
       sides = { px: [], nx: [], pz: [], nz: [] };
     let k = 0;
     for (const mesh of meshes) {
-      const pos = mesh.geometry.attributes.position,
-        si = mesh.geometry.attributes.skinIndex,
-        sw = mesh.geometry.attributes.skinWeight;
-      for (let i = 0; i < pos.count; i++) {
-        let best = 0;
-        for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, best)) best = j;
-        if (primary(mesh.skeleton.bones[si.getComponent(i, best)]?.name || '') !== name) continue;
+      const pos = mesh.geometry.attributes.position;
+      for (const i of cornersOf(mesh, name)) {
         const p = new THREE.Vector3()
           .fromBufferAttribute(pos, i)
           .applyMatrix4(mesh.matrixWorld)
@@ -1178,8 +1248,8 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
       // How far out most of the points on a side are (the furthest few are folds and seams).
       far = (list) => {
         if (list.length < 8) return null;
-        list.sort((a, b) => a - b);
-        return list[Math.floor(list.length * 0.85)] + room;
+        const sorted = Float64Array.from(list).sort();
+        return sorted[Math.floor(sorted.length * 0.85)] + room;
       };
     return { px: far(sides.px), nx: far(sides.nx), pz: far(sides.pz), nz: far(sides.nz) };
   };
@@ -1217,7 +1287,8 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
     n = position.count,
     placed = [],
     normals = [],
-    weights = [];
+    weights = [],
+    turns = new Map();
   for (let i = 0; i < n; i++) {
     const p = new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(pieceWorld),
       nrm = new THREE.Vector3().fromBufferAttribute(normal, i).applyMatrix3(pieceTurn),
@@ -1228,7 +1299,7 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
     for (let k = 0; k < 4; k++) {
       const w = skinWeight.getComponent(i, k);
       if (w <= 0) continue;
-      const name = usable(primary(piece.skeleton.bones[skinIndex.getComponent(i, k)]?.name || ''));
+      const name = names[skinIndex.getComponent(i, k)];
       if (!name) continue;
       const local = p.clone().applyMatrix4(inv(name)),
         r = ratio(name);
@@ -1236,10 +1307,14 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
       local.z *= local.z >= 0 ? r.pz : r.nz;
       sum.addScaledVector(local.applyMatrix4(world(targetBones, name)), w);
       // The normal turned as the bone is turned from one skeleton to the other.
-      const turn = new THREE.Matrix4()
-        .extractRotation(world(targetBones, name))
-        .multiply(new THREE.Matrix4().extractRotation(inv(name)));
-      nsum.addScaledVector(nrm.clone().applyMatrix4(turn), w);
+      if (!turns.has(name))
+        turns.set(
+          name,
+          new THREE.Matrix4()
+            .extractRotation(world(targetBones, name))
+            .multiply(new THREE.Matrix4().extractRotation(inv(name))),
+        );
+      nsum.addScaledVector(nrm.clone().applyMatrix4(turns.get(name)), w);
       bones.set(hostIndex.get(name), (bones.get(hostIndex.get(name)) || 0) + w);
       total += w;
     }

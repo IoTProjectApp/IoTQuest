@@ -7,9 +7,11 @@
 // hat ({ kind: 'hardhat' | 'cap' | 'beanie' | 'sunhat' | 'bucket' | 'beret' | 'helmet' |
 // 'headband' | 'headscarf' | 'turban', color }), glasses ({ kind: 'glasses' | 'sunglasses',
 // color: the frame's }), tie ({ kind: 'tie' | 'bowtie', color }), jacket, coat, dress, skirt,
-// apron, gloves, shoes, mask, scarf, lanyard, watch and backpack (colours), badge ('medical' |
+// apron, gloves, shoes, mask, scarf, lanyard, watch, backpack and tablet (colours), badge ('medical' |
 // 'lifeguard' | 'name': painted on the chest), wardrobe (their own clothes taken off or swapped for
-// another model's, see character-wardrobe.js) }. Every field is optional; a fixed pick per person
+// another model's, see character-wardrobe.js), and the technicians' gear (three-gear.js): pack
+// ({ color, trim, logo }), toolbelt ({ color, pouch, low }), cargo and patch ({ color, trim }) and
+// knot (a hair knot's colour) }. Every field is optional; a fixed pick per person
 // keeps someone dressed the same from one visit to the next. The code here dresses no one in the
 // newer pieces (jackets to watches): the Character Editor can.
 
@@ -30,12 +32,62 @@ const STRIPES = ['#f2efe6', '#1f2430', '#e8c547'];
 const CAPS = ['#1f3b73', '#b23a3a', '#2d2d2d', '#3f7d4e'];
 const PACKS = ['#2d3e50', '#7a2e2e', '#3c5a3c', '#5b4a7a', '#222222'];
 
-// Work wear by role: the technician's hi-vis vest and hard hat (their toolbox keeps the colour
-// chosen in the settings), factory hard hats and loading-bay vests.
-export const TECHNICIAN_OUTFIT = Object.freeze({
-  vest: { color: '#d8f03a', text: 'IoT TECH' },
-  hat: { kind: 'hardhat', color: '#f4f4f0' },
-});
+// The technicians: who plays each appearance in the settings, what they wear and how they look.
+// Two wear the dark teal uniform with its yellow tool pack; the third the grey hoodie and the black
+// IoTQuest pack. Their toolbox keeps the colour chosen in the settings.
+const UNIFORM = {
+    top: '#1f5a5c',
+    bottom: '#1d4a4e',
+    gloves: '#2b2f33',
+    watch: '#2b2f36',
+    tablet: '#4fd8ff',
+    pack: { color: '#cf8420', trim: '#8a5410' },
+    toolbelt: { color: '#33302c', pouch: '#3d3a35' },
+    cargo: { color: '#1d4a4e', trim: '#d8c9a4' },
+    patch: { color: '#d8c9a4', trim: '#143a3c' },
+  },
+  // Under swapped clothes, in their colour, so that no gap at a hem shows.
+  UNDER = { color: '#1f5a5c', bottom: '#1d4a4e', socks: '#17181a' };
+const TECHNICIANS = {
+  '🧑‍🔧': {
+    model: 'Megan',
+    outfit: {
+      ...UNIFORM,
+      knot: '#4a2d18',
+      wardrobe: { top: 'Kate', shoes: 'Chad', base: UNDER },
+    },
+    appearance: { hair: { style: 'own', color: '#4a2d18' } },
+  },
+  '👩🏽‍🔧': {
+    model: 'Kate',
+    outfit: {
+      ...UNIFORM,
+      knot: '#17120f',
+      wardrobe: { bottom: 'Megan', shoes: 'Chad', base: UNDER },
+    },
+    appearance: { skin: '#a86d45', hair: { style: 'own', color: '#17120f' } },
+  },
+  '👨🏻‍🔧': {
+    model: 'Josh',
+    outfit: {
+      top: '#6b6a68',
+      bottom: '#33353a',
+      watch: '#1c1e22',
+      pack: { color: '#26282d', trim: '#d9a02a', logo: { text: 'IoTQuest', color: '#e8b23a' } },
+      toolbelt: { color: '#2c241c', pouch: '#4a3a28', low: 0.05 },
+      cargo: { color: '#33353a', trim: '#1f2024' },
+      wardrobe: {
+        top: 'Adam',
+        shoes: 'Chad',
+        base: { color: '#5d5c5a', bottom: '#33353a', socks: '#17181a' },
+      },
+    },
+    appearance: {},
+  },
+};
+export const TECHNICIAN_LOOKS = Object.keys(TECHNICIANS);
+// The technician { model, outfit, appearance } for the appearance chosen in the settings.
+export const technicianLook = (chosen) => TECHNICIANS[chosen] || TECHNICIANS[TECHNICIAN_LOOKS[0]];
 // A judo gi: white top and trousers (the belt is drawn by the class).
 export const JUDO_GI = Object.freeze({ top: '#f3f1ea', bottom: '#f3f1ea' });
 

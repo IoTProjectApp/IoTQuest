@@ -148,6 +148,7 @@ export function furnishCommunity(model, { sim, origin, areas, objects }) {
     box(x, top + 0.39, z, 0.67, 0.43, 0.075, 'plastic', '#35494d');
     const screen = box(x, top + 0.39, z + 0.041, 0.58, 0.33, 0.016, 'glass', '#70978e', {
       emission: 0.05,
+      screen: Math.round(x) % 2 ? 'chart' : 'code',
     });
     box(x, top + 0.11, z, 0.08, 0.2, 0.08, 'steel');
     box(x, top + 0.023, z, 0.32, 0.045, 0.2, 'steel');
@@ -310,7 +311,20 @@ export function furnishCommunity(model, { sim, origin, areas, objects }) {
       }
       for (const dx of [-8, 0, 8]) {
         begin('factory:machine' + dx, area, b.x + dx, b.z - 4, 3, 3, true);
-        const screen = box(b.x + dx + 0.55, 2.45, b.z - 2.43, 0.47, 0.3, 0.045, 'glass', '#7aa18b');
+        const screen = box(
+          b.x + dx + 0.55,
+          2.45,
+          b.z - 2.43,
+          0.47,
+          0.3,
+          0.045,
+          'glass',
+          '#7aa18b',
+          {
+            screen: 'chart',
+            machineScreen: true,
+          },
+        );
         indicators.push({ area, screen, ids: ['conveyor'], alarmId: 'warningLight' });
         cylinder(b.x + dx + 0.65, 1.4, b.z - 2.37, 0.14, 0.04, 'ceramic', null, {
           rotation: [Math.PI / 2, 0, 0],

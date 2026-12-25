@@ -55,8 +55,15 @@ export function surfaceForMesh(m) {
     else if (low && Math.max(size[0], size[2]) > 8 && r < 0.47 && Math.abs(r - g) < 0.07)
       kind = SURFACE.asphalt;
     else if (m.opacity < 0.85 && b > r && g > r && m.shape === 'box') kind = SURFACE.glass;
+    // Gates and fence posts are as thin as walls but far smaller: wood, not brick.
+    else if (m.propertyFence && r > g * 1.1 && b < g * 0.9) kind = SURFACE.timber;
     else if (size[1] > 1 && Math.min(size[0], size[2]) < 0.4 && m.shape === 'box')
-      kind = r > g * 1.18 && b < g * 0.86 ? SURFACE.brick : SURFACE.plaster;
+      kind =
+        r > g * 1.18 && b < g * 0.86
+          ? Math.max(...size) > 1.6
+            ? SURFACE.brick
+            : SURFACE.timber
+          : SURFACE.plaster;
     else if (r > g * 1.15 && b < g * 0.9 && m.shape === 'box') kind = SURFACE.timber;
     else if (low && size[0] > 1 && size[2] > 1)
       kind = g > r && g > b * 1.18 ? SURFACE.grass : SURFACE.stone;

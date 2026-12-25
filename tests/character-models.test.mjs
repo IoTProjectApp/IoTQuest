@@ -259,7 +259,8 @@ test('the renderer and the editor shell handle imported models safely', async ()
   assert.match(renderer, /file = modelFile\(state\.model, low\)/);
   assert.match(renderer, /if \(!m\.userData\.keepColour\) m\.color\.set/);
   const world = await read('../public/world/world3d.js');
-  assert.equal((world.match(/knownModel\(set\.model\)/g) || []).length, 2);
+  // Everyone's model is settled in one place (lookOf).
+  assert.equal((world.match(/knownModel\(set\.model\)/g) || []).length, 1);
   const shell = await read('../editor/main.mjs');
   // Only names like the clips' (no path), only binary glTF, written whole.
   assert.match(

@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { makeGear } from './three-gear.js';
 
 // Dresses a rigged character (three-characters.js) in an outfit (character-outfits.js):
 // - top/bottom/stripes recolour the model's own shirt and trousers pieces, keeping the folds and
@@ -205,6 +206,7 @@ export class Outfits {
     const forearm = root.getObjectByName('mixamorigLeftForeArm'),
       wrist = root.getObjectByName('mixamorigLeftHand');
     if (outfit.watch && forearm && wrist) this.wear(forearm, this.watch(outfit.watch, wrist), root);
+    if (outfit.tablet && wrist) this.wear(wrist, this.tablet(outfit.tablet, wrist), root);
     if (outfit.backpack && spine && body.back)
       this.wear(spine, this.backpack(file, outfit.backpack, body), root);
   }
@@ -358,6 +360,30 @@ export class Outfits {
     group.position.set(at.x - Math.sign(at.x || 1) * 0.035, at.y, at.z);
     return group;
   }
+  // A tablet held in the left hand by its edge, its lit screen (a graph of readings) turned to the
+  // front and out when the arm hangs down.
+  tablet(color, wrist) {
+    const group = new THREE.Group(),
+      at = wrist.getWorldPosition(new THREE.Vector3());
+    group.add(
+      new THREE.Mesh(
+        this.once('tablet', () => new THREE.BoxGeometry(0.27, 0.012, 0.19)),
+        this.material('#1d2229', 0.4),
+      ),
+    );
+    const screen = new THREE.Mesh(
+      this.once('tablet-screen', () =>
+        new THREE.PlaneGeometry(0.17, 0.245).rotateX(-Math.PI / 2).rotateY(Math.PI / 2),
+      ),
+      this.once(`tablet|${color}`, () => screenMaterial(color)),
+    );
+    screen.position.y = 0.0075;
+    group.add(screen);
+    group.rotation.x = 0.95;
+    group.position.set(at.x + Math.sign(at.x || 1) * 0.17, at.y - 0.01, at.z + 0.05);
+    group.name = 'tablet';
+    return group;
+  }
   // A garment that bends with the body: a child of the piece it was made from, sharing its place,
   // bind pose and bones.
   skinned(piece, geometry, material) {
@@ -446,6 +472,30 @@ export class Outfits {
     tail.position.set(neck.x + 0.05, neck.y - 0.2, neck.z + neck.rz + 0.035 + layer * 1.4);
     tail.rotation.set(-0.12, 0, 0.06);
     return { wrap, tail };
+  }
+  // The technician's gear and hair knot (three-gear.js), fitted over the clothes they now have on:
+  // after the wardrobe has changed any.
+  // hair: what the knot is made of.
+  gear(root, file, outfit, hair = null) {
+    const meshes = [];
+    root.traverse((o) => o.isSkinnedMesh && meshes.push(o));
+    if (!outfit || !meshes.length) return;
+    // Fitted once for this body in these clothes; everyone after wears a copy that shares its shapes.
+    const { pack, toolbelt, cargo, patch, knot, wardrobe } = outfit;
+    if (!(pack || toolbelt || cargo || patch || knot)) return;
+    const made = this.once(
+      `gear|${file}|${JSON.stringify({ pack, toolbelt, cargo, patch, knot, wardrobe })}`,
+      () =>
+        makeGear(root, outfit, this.measure(file, root, meshes), {
+          shadows: this.shadows,
+          hair,
+        }),
+    );
+    for (const { on, group } of made) {
+      const copy = group.clone();
+      root.add(copy);
+      root.getObjectByName(on).attach(copy);
+    }
   }
   // Puts an accessory, placed for the rest pose in the model's own space, on a bone.
   wear(bone, object, root) {
@@ -676,6 +726,9 @@ export class Outfits {
   }
   dispose() {
     for (const value of this.cache.values()) {
+      // Gear is kept as the groups it is copied from (gear()).
+      if (Array.isArray(value))
+        for (const { group } of value) group?.traverse((o) => o.geometry?.dispose());
       if (!value?.dispose) continue;
       if (value.map?.userData.outfit) value.map.dispose();
       value.dispose();
@@ -684,6 +737,35 @@ export class Outfits {
   }
 }
 
+// A lit screen: bars, a line of readings and a row of figures.
+function screenMaterial(color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 184;
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#06202c';
+  c.fillRect(0, 0, 128, 184);
+  c.fillStyle = c.strokeStyle = color;
+  c.globalAlpha = 0.35;
+  for (let y = 24; y < 100; y += 15) c.fillRect(10, y, 108, 1);
+  c.globalAlpha = 1;
+  c.lineWidth = 4;
+  c.beginPath();
+  [78, 60, 68, 44, 52, 34, 40, 26].forEach((y, i) => c.lineTo(10 + i * 15.4, y));
+  c.stroke();
+  [30, 44, 22, 52, 38, 58, 47].forEach((h, i) => c.fillRect(12 + i * 15.4, 172 - h, 9, h));
+  c.fillRect(10, 8, 46, 6);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.userData.outfit = true;
+  return new THREE.MeshStandardMaterial({
+    map,
+    emissiveMap: map,
+    emissive: '#ffffff',
+    emissiveIntensity: 1.5,
+    roughness: 0.3,
+  });
+}
 function measureBody(root, meshes) {
   const neck = root.getObjectByName('mixamorigNeck')?.getWorldPosition(new THREE.Vector3());
   const head = [],

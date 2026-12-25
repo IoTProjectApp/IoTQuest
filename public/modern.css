@@ -498,6 +498,20 @@ h1 > span {
   background-size: 25px 25px;
   background-image: radial-gradient(#97b6d41a 1px, transparent 1px);
 }
+/* Black space behind the realistic Earth, in place of the dotted map paper. */
+.globe-stage:has(#globeCanvas[data-look='space']:not([hidden])) {
+  background: radial-gradient(ellipse at 50% 50%, #0a1424 0%, #050a14 55%, #02040a 100%);
+}
+/* Zoomed in, cloud and ice can lie behind these. */
+.globe-stage:has(#globeCanvas[data-look='space']:not([hidden])) .globe-caption {
+  padding: 5px 9px;
+  margin: 0 0 -5px -9px;
+  border-radius: 7px;
+  background: #050a14b8;
+}
+.globe-stage:has(#globeCanvas[data-look='space']:not([hidden])) .globe-controls button {
+  background: #0d1a2bd9;
+}
 .globe-caption {
   color: #96b8c4;
   font-size: 9px;

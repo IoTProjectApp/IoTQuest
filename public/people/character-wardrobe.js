@@ -4,7 +4,7 @@
 //             top instead; unset keeps their own;
 //     bottom  the same for their trousers, shorts or skirt;
 //     shoes   a model's name to wear that model's shoes (shoes are swapped, never taken off);
-//     base    { color, sleeves ('tee' | 'vest' | 'long'), legs ('shorts' | 'knee' | 'long'),
+//     base    { color, bottom (its colour below the waist, if another), sleeves ('tee' | 'vest' | 'long'), legs ('shorts' | 'knee' | 'long'),
 //             socks } the plain layer under whatever came off }
 // Each model is made of separate pieces (a shirt, trousers, shoes, hair, the body) and its body is
 // cut away under its clothes, so a top or bottom that comes off is always replaced by the base
@@ -116,7 +116,7 @@ export function checkWardrobe(wardrobe, model) {
   if (base != null) {
     if (typeof base !== 'object') problems.push('The base layer is not a set of choices.');
     else {
-      for (const key of ['color', 'socks'])
+      for (const key of ['color', 'bottom', 'socks'])
         if (base[key] != null && !COLOUR.test(base[key]))
           problems.push(`The base layer's ${key} is not a colour.`);
       if (base.sleeves != null && !SLEEVES.includes(base.sleeves))

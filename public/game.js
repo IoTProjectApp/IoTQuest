@@ -1,17 +1,22 @@
-import { settingsFor } from './character-settings.js';
-import { recreationLots } from './community-recreation.js';
-import { migrateNeighbourAreas } from './neighbour-profiles.js';
-import { civicLots } from './community-civic.js';
-import { residentialLots } from './community-residences.js';
-import { communityStations, COMMUNITY_ORIGIN } from './community-world.js';
-import { residentsForSections, createGreetingTracker, isHousehold } from './section-residents.js';
-import { HOME_AREAS } from './home-areas.js';
+import { settingsFor } from './people/character-settings.js';
+import { recreationLots } from './world/community-recreation.js';
+import { migrateNeighbourAreas } from './people/neighbour-profiles.js';
+import { civicLots } from './world/community-civic.js';
+import { residentialLots } from './world/community-residences.js';
+import { communityStations, COMMUNITY_ORIGIN } from './world/community-world.js';
+import { bridgeX, COURT, LANDMARK_AREA, landmarkPlace } from './world/landmark-places.js';
+import {
+  residentsForSections,
+  createGreetingTracker,
+  isHousehold,
+} from './people/section-residents.js';
+import { HOME_AREAS } from './world/home-areas.js';
 import {
   createConversation,
   chooseRequest,
   sendConversationMessage,
   nearestCharacter,
-} from './conversations.js';
+} from './people/conversations.js';
 import {
   components,
   missions,
@@ -20,17 +25,17 @@ import {
   validate,
   program,
   missionBudget,
-} from './missions.js';
-import { localSkyDate, DEFAULT_OBSERVER } from './astronomy.js';
-import { Runtime } from './runtime.js';
-import { World3D } from './world3d.js';
-import { toWorld, fromWorld } from './world-math.js';
-import { visitRequest, visitEntry, stepToward } from './household-visits.js';
-import { ADC_SIGNALS, ADC_SCALE, outputLevel } from './signals.js';
-import { catalogueEnvMeta, catalogueToggles } from './catalogue-devices.js';
-import { locations, locationById, adaptMissions, progressForLocation } from './locations.js';
-import { WeatherService, advanceEnvironment, servoLevel } from './weather.js';
-import { advancedMenu } from './advanced-tools.js';
+} from './quests/missions.js';
+import { localSkyDate, DEFAULT_OBSERVER } from './world/astronomy.js';
+import { Runtime } from './sim/runtime.js';
+import { World3D } from './world/world3d.js';
+import { toWorld, fromWorld } from './world/world-math.js';
+import { visitRequest, visitEntry, stepToward } from './people/household-visits.js';
+import { ADC_SIGNALS, ADC_SCALE, outputLevel } from './sim/signals.js';
+import { catalogueEnvMeta, catalogueToggles } from './quests/catalogue-devices.js';
+import { locations, locationById, adaptMissions, progressForLocation } from './game/locations.js';
+import { WeatherService, advanceEnvironment, servoLevel } from './game/weather.js';
+import { advancedMenu } from './sim/advanced-tools.js';
 import {
   createLabState,
   simulateBatch,
@@ -38,52 +43,57 @@ import {
   updateResources,
   faultCases,
   scenarios,
-} from './lab.js';
+} from './sim/lab.js';
 import {
   renderLabPanel,
   updateCircuit,
   updateResourcesPanel,
   scenarioOptions,
-} from './lab-panels.js';
-import { projectFiles, zipFiles } from './project-package.js';
-import { isLocationUnlocked, completedQuestCount } from './locations.js';
-import { setupTravel, weatherHTML } from './travel.js';
-import { esc, setHTML } from './html.js';
-import { sanitizeSaved } from './persistence.js';
-import { highlight } from './syntax-highlight.js';
-import { SerialPlotter, findThresholds, PLOT_LIMIT } from './plotter.js';
-import { timelineResults } from './quest-timeline.js';
-import { expeditionResults } from './expedition.js';
-import { diagnose } from './diagnostics.js';
-import { createBugHunt, scoreBugHunt } from './bug-hunt.js';
-import { explainCode, removeExplanations, hasExplanations } from './code-explain.js';
-import { readProject, ImportError, IMPORT_LIMITS, PROJECT_FORMAT } from './project-import.js';
-import { formatCode as formatSource, FormatError, INDENT } from './code-format.js';
-import { coachSteps, readingText } from './code-coach.js';
-import { checkPredictions } from './weather-quests.js';
-import { neededNow, situationReason } from './situation.js';
-import { boundaryScenarios } from './quest-boundaries.js';
-import { conversationHTML } from './conversation-view.js';
-import { predictionHTML } from './prediction-view.js';
-import { declutterLabels } from './world-labels.js';
-import { attachAssist } from './editor-assist.js';
-import { simulateDay, dayLogQuestions, dayLogCSV } from './day-log.js';
-import { dayLogHTML } from './day-log-view.js';
-import { securityCases, dashboardQuests } from './challenges.js';
-import { dashboardHTML, dashboardLiveHTML } from './dashboard-view.js';
-import { BoardLink, readingsToEnv, outputLine, boardProgram } from './hardware.js';
-import { boardPanelHTML } from './board-view.js';
+} from './sim/lab-panels.js';
+import { projectFiles, zipFiles } from './game/project-package.js';
+import { isLocationUnlocked, completedQuestCount } from './game/locations.js';
+import { setupTravel, weatherHTML } from './ui/travel.js';
+import { esc, setHTML } from './game/html.js';
+import { sanitizeSaved } from './game/persistence.js';
+import { highlight } from './sim/syntax-highlight.js';
+import { SerialPlotter, findThresholds, PLOT_LIMIT } from './sim/plotter.js';
+import { timelineResults } from './quests/quest-timeline.js';
+import { expeditionResults } from './quests/expedition.js';
+import { diagnose } from './sim/diagnostics.js';
+import { createBugHunt, scoreBugHunt } from './quests/bug-hunt.js';
+import { explainCode, removeExplanations, hasExplanations } from './sim/code-explain.js';
+import { readProject, ImportError, IMPORT_LIMITS, PROJECT_FORMAT } from './game/project-import.js';
+import { formatCode as formatSource, FormatError, INDENT } from './sim/code-format.js';
+import { coachSteps, readingText } from './sim/code-coach.js';
+import { checkPredictions } from './quests/weather-quests.js';
+import { neededNow, situationReason } from './quests/situation.js';
+import { boundaryScenarios } from './quests/quest-boundaries.js';
+import { conversationHTML } from './ui/conversation-view.js';
+import { predictionHTML } from './ui/prediction-view.js';
+import { declutterLabels, nameNearLabels } from './world/world-labels.js';
+import { icon, deviceIcon, badgeIcon } from './ui/icons.js';
+import { attachAssist } from './sim/editor-assist.js';
+import { simulateDay, dayLogQuestions, dayLogCSV } from './sim/day-log.js';
+import { dayLogHTML } from './ui/day-log-view.js';
+import { securityCases, dashboardQuests } from './quests/challenges.js';
+import { dashboardHTML, dashboardLiveHTML } from './ui/dashboard-view.js';
+import { BoardLink, readingsToEnv, outputLine, boardProgram } from './sim/hardware.js';
+import { boardPanelHTML } from './ui/board-view.js';
 import {
   parseQuestFile,
   loadCustomQuests,
   customChallenge,
   QuestError,
   QUEST_LIMITS,
-} from './custom-quests.js';
-import { buildProgressReport, progressFileName } from './progress-report.js';
-import { understandingQuestions, answerQuestion, understandingScore } from './understanding.js';
-import { readPlayTarget, findPerson, besidePerson } from './editor-play.js';
-import { WORLDS, worldSummaries, worldUrl } from './custom-worlds.js';
+} from './quests/custom-quests.js';
+import { buildProgressReport, progressFileName } from './game/progress-report.js';
+import {
+  understandingQuestions,
+  answerQuestion,
+  understandingScore,
+} from './quests/understanding.js';
+import { readPlayTarget, findPerson, besidePerson } from './game/editor-play.js';
+import { WORLDS, worldSummaries, worldUrl } from './game/custom-worlds.js';
 const $ = (id) => document.getElementById(id);
 // The test copy at /dev/ (channel.js) saves separately so trying it never changes the main site's
 // progress. It starts from a copy of the main site's progress until it first saves.
@@ -199,7 +209,7 @@ let world3d = null;
 // Free mode inside a recreation area, civic section or neighbour house names its own host.
 function freeAreaHost() {
   const meta = focusArea?.[3];
-  if (!(meta?.recreation || meta?.civicSection || meta?.regionalNeighbour))
+  if (!(meta?.recreation || meta?.civicSection || meta?.regionalNeighbour || meta?.landmark))
     return { area: 'House & garden', resident: 'Maya', role: 'Your creative companion' };
   const actor = world3d?.model.actors?.find((a) => a.community && a.area === focusArea[0]),
     lot = recreationLots.find((b) => b.type === meta.communityType);
@@ -216,9 +226,10 @@ const communityAreaNames = Object.fromEntries(
 // Without the 3D world (before it loads, or without WebGL) the areas still exist for quests and
 // installs; they lie beside the property, off the map, so renderAreas shows no marker for them.
 function nativeAreas() {
-  return (
-    world3d?.model.community?.areas ||
-    Object.entries(communityStations).map(([type, [name, x, z]]) => {
+  if (world3d?.model.community?.areas) return world3d.model.community.areas;
+  const landmark = fromWorld(bridgeX(false), COURT.z);
+  return [
+    ...Object.entries(communityStations).map(([type, [name, x, z]]) => {
       const p = fromWorld(COMMUNITY_ORIGIN.x + x, COMMUNITY_ORIGIN.z + z);
       return [
         name,
@@ -231,8 +242,9 @@ function nativeAreas() {
             : {}),
         },
       ];
-    })
-  );
+    }),
+    [landmarkPlace(state.activeLocation).name, landmark.x, landmark.y, { ...LANDMARK_AREA }],
+  ];
 }
 function allAreas() {
   return [...areas, ...nativeAreas()];
@@ -538,7 +550,7 @@ function save() {
   }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    $('saved').textContent = '✓ Progress saved locally';
+    $('saved').textContent = 'Saved on this device';
   } catch {
     $('saved').textContent = 'Local saving unavailable';
     // Usually the browser's storage is full (or blocked): say so once, clearly, so the student
@@ -590,25 +602,6 @@ function markEdited({ typing = false } = {}) {
   if (typing) saveSoon();
   else save();
 }
-// Badge icons repeat in order once every icon has been used (there are more quests than icons).
-const BADGE_ICONS = [
-  '☾',
-  '⌂',
-  '♧',
-  '❄',
-  '◈',
-  '≋',
-  '☀',
-  '✧',
-  '⚑',
-  '✦',
-  '♨',
-  '☂',
-  '⚙',
-  '✪',
-  '❖',
-  '☘',
-];
 function renderMission() {
   // Pausing belongs to the clock the student sees (speed 0, or a program held in the debugger),
   // not to each quest's saved lab: otherwise a quest paused earlier stays frozen at 1×.
@@ -618,8 +611,8 @@ function renderMission() {
   let m = mission();
   $('missionTitle').textContent = m.title;
   $('mapMission').textContent = m.title;
-  $('missionArea').textContent = '⌖ ' + m.area;
-  $('missionXp').textContent = '✦ ' + m.xp + ' XP';
+  $('missionArea').innerHTML = icon('map-pin') + esc(m.area);
+  $('missionXp').textContent = m.xp + ' XP';
   $('missionBudget').textContent = free
     ? 'Free build · lifetime estimates in Budgets'
     : 'Assessment budget: ' +
@@ -628,29 +621,28 @@ function renderMission() {
       missionBudget(m).litres +
       ' L. Fixed test window.';
   $('missionNumber').innerHTML = free
-    ? 'OPEN WORLD <span>EXPERIMENT</span>'
-    : String(state.mission + 1).padStart(2, '0') +
-      ' / ' +
-      String(activeMissions().length).padStart(2, '0') +
-      ' <span>' +
-      (m.weatherQuest ? 'WEATHER QUEST' : state.mission < 3 ? 'BEGINNER' : 'LEVEL UP') +
-      '</span>';
+    ? 'Free build'
+    : 'Quest ' +
+      (state.mission + 1) +
+      ' of ' +
+      activeMissions().length +
+      (m.weatherQuest ? ' <span>Weather quest</span>' : '');
   $('residentName').textContent = m.resident;
   $('residentRole').textContent = m.role;
-  $('residentAvatar').textContent =
-    m.resident === 'Maya' ? '👩🏽‍🌾' : m.resident === 'Alex' ? '🧑🏻' : '🧑🏾‍🍳';
+  $('residentAvatar').textContent = m.resident[0];
   $('request').textContent = m.quote;
   renderSituation();
   $('hint').textContent = m.hint;
   $('hint').hidden = true;
   $('xp').textContent = state.xp;
-  $('testMission').textContent = free ? '▶ Run your creation' : '▶ Test your solution';
+  $('testMission').textContent = free ? 'Run your creation' : 'Test your solution';
   renderSteps();
   renderAreas();
   renderEnvironment();
   renderBench();
   renderEffects();
 }
+let wire = { quest: null, live: 0 };
 function renderSteps() {
   let m = mission(),
     ds = project().devices,
@@ -658,18 +650,26 @@ function renderSteps() {
     wired = installed && validate(ds, state.board).length === 0;
   let checks = [installed, wired, running || currentPassed, currentPassed];
   let active = checks.findIndex((x) => !x);
+  // The steps are terminals on one wire. It is live as far as the first step still to do, and a
+  // length that has just gone live fills in.
+  const live = active < 0 ? checks.length : active,
+    quest = [state.activeLocation, activeKey(), free].join(),
+    before = wire.quest === quest ? wire.live : live;
+  wire = { quest, live };
   $('steps').innerHTML = [
     'Install your components',
     'Connect the circuit',
-    'Write & run your code',
+    'Write and run your code',
     'Test in different conditions',
   ]
     .map(
       (s, i) =>
         '<div class="step ' +
         (checks[i] ? 'complete' : i === active ? 'current' : '') +
+        (i < live ? ' live' : '') +
+        (i < live && i >= before ? ' going-live' : '') +
         '"><i>' +
-        (checks[i] ? '✓' : i + 1) +
+        (checks[i] ? icon('check', 12) : i + 1) +
         '</i><span>' +
         s +
         '</span></div>',
@@ -678,22 +678,22 @@ function renderSteps() {
   $('deviceCount').textContent = ds.length;
 }
 const envMeta = {
-  light: ['☀', 'Sunlight', '%', 0, 100, 'Night', 'Day'],
-  soil: ['♧', 'Soil moisture', '%', 0, 100, 'Dry', 'Wet'],
-  tank: ['▥', 'Water tank', '%', 0, 100, 'Empty', 'Full'],
-  temp: ['♨', 'Temperature', '°C', 0, 45, 'Cold', 'Hot'],
-  outdoorTemp: ['♨', 'Outdoor temperature', '°C', -10, 45, 'Cold', 'Hot'],
-  wind: ['≋', 'Wind speed', ' km/h', 0, 80, 'Calm', 'Windy'],
-  cloud: ['☁', 'Cloud cover', '%', 0, 100, 'Clear', 'Overcast'],
-  rain: ['☂', 'Rain', '%', 0, 100, 'Clear', 'Downpour'],
-  distance: ['◍', 'Distance', 'cm', 0, 300, 'Near', 'Far'],
-  pot: ['◴', 'Potentiometer', '%', 0, 100, 'Minimum', 'Maximum'],
-  humidity: ['≋', 'Humidity', '%', 0, 100, 'Dry', 'Humid'],
-  vibration: ['≋', 'Machine vibration', '', 0, 100, 'Normal', 'Fault'],
-  bay: ['▣', 'Loading bay occupied', '', 0, 1, 'Clear', 'Vehicle present'],
-  pedRequest: ['🚶', 'Pedestrian request', '', 0, 1, 'Released', 'Requested'],
-  spaces: ['P', 'Available spaces', '', 0, 1, 'Occupied', 'Free'],
-  pond: ['≈', 'Pond level', '%', 0, 100, 'Low', 'Full'],
+  light: ['Sunlight', '%', 0, 100, 'Night', 'Day'],
+  soil: ['Soil moisture', '%', 0, 100, 'Dry', 'Wet'],
+  tank: ['Water tank', '%', 0, 100, 'Empty', 'Full'],
+  temp: ['Temperature', '°C', 0, 45, 'Cold', 'Hot'],
+  outdoorTemp: ['Outdoor temperature', '°C', -10, 45, 'Cold', 'Hot'],
+  wind: ['Wind speed', ' km/h', 0, 80, 'Calm', 'Windy'],
+  cloud: ['Cloud cover', '%', 0, 100, 'Clear', 'Overcast'],
+  rain: ['Rain', '%', 0, 100, 'Clear', 'Downpour'],
+  distance: ['Distance', 'cm', 0, 300, 'Near', 'Far'],
+  pot: ['Potentiometer', '%', 0, 100, 'Minimum', 'Maximum'],
+  humidity: ['Humidity', '%', 0, 100, 'Dry', 'Humid'],
+  vibration: ['Machine vibration', '', 0, 100, 'Normal', 'Fault'],
+  bay: ['Loading bay occupied', '', 0, 1, 'Clear', 'Vehicle present'],
+  pedRequest: ['Pedestrian request', '', 0, 1, 'Released', 'Requested'],
+  spaces: ['Available spaces', '', 0, 1, 'Occupied', 'Free'],
+  pond: ['Pond level', '%', 0, 100, 'Low', 'Full'],
   ...catalogueEnvMeta,
 };
 // On/off conditions shown as checkboxes rather than sliders.
@@ -792,7 +792,7 @@ function renderEnvironment() {
       ? state.weatherMode === 'live'
         ? 'Simulated sensors · outdoor climate follows local weather.'
         : 'Practice conditions · sliders control the simulated climate.'
-      : 'Try a different day in your world.');
+      : 'Set the weather and the rooms, and watch your devices respond.');
   $('envControls').innerHTML =
     signals
       .map((s) => {
@@ -813,21 +813,19 @@ function renderEnvironment() {
           s +
           '"><span>' +
           meta[0] +
-          ' &nbsp; ' +
-          meta[1] +
           '</span><strong id="value-' +
           s +
           '">' +
           Math.round(state.env[s] ?? 0) +
-          meta[2] +
+          meta[1] +
           '</strong></label><input id="env-' +
           s +
           '" type="range" data-env="' +
           s +
           '" min="' +
-          meta[3] +
+          meta[2] +
           '" max="' +
-          meta[4] +
+          meta[3] +
           '" ' +
           (currentLocation() &&
           state.weatherMode === 'live' &&
@@ -837,9 +835,9 @@ function renderEnvironment() {
           ' value="' +
           (state.env[s] ?? 0) +
           '"><div class="range-endpoints"><span>' +
-          meta[5] +
+          meta[4] +
           '</span><span>' +
-          meta[6] +
+          meta[5] +
           '</span></div></div>'
         );
       })
@@ -898,14 +896,22 @@ const keepCurrentProject = () => free || !!activeFault || running;
 function enterArea(name, { keepProject = false } = {}) {
   let a = allAreas().find((a) => a[0] === name);
   if (!a) return;
-  const native = a[3]?.communityType;
+  const native = a[3]?.communityType,
+    done = (i) => !!currentCompletions()[missionKey(i)],
+    here = (m) => m.communityQuest && m.area === name,
+    // The landmark has a run of quests: back there with one done, the next begins.
+    next = a[3]?.landmark ? activeMissions().findIndex((m, i) => here(m) && !done(i)) : -1;
   // Selecting a workstation uses the same immediate placement as home/garden areas.
   if (
     native &&
     !keepProject &&
-    (free || activeFault || !mission().communityQuest || mission().area !== name)
+    (free ||
+      activeFault ||
+      !mission().communityQuest ||
+      mission().area !== name ||
+      (next >= 0 && done(state.mission)))
   ) {
-    const index = activeMissions().findIndex((m) => m.communityQuest && m.area === name);
+    const index = next >= 0 ? next : activeMissions().findIndex(here);
     if (index >= 0) selectMission(index);
     else if ((a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation) && !free)
       $('freeBtn').click();
@@ -935,11 +941,16 @@ function enterArea(name, { keepProject = false } = {}) {
   $('world').focus();
   checkVisits();
 }
+const landscapeTip = () =>
+  world3d?.realm
+    ? world3d.realm.name +
+      ' · click it to work there' +
+      (world3d.realm.open ? ' · river valley · wildlife' : ' · floating isles · wildlife')
+    : 'Mountains · river valley · lake · wildlife';
 function setMapView() {
   $('world').classList.toggle('sky-view', view === 'sky');
   if (view === 'sky') $('worldTip').textContent = 'Drag to look around · scroll to zoom';
-  else if (view === 'landscape')
-    $('worldTip').textContent = 'Mountains · river valley · lake · wildlife';
+  else if (view === 'landscape') $('worldTip').textContent = landscapeTip();
   const a = focusArea,
     tx = a ? (50 - a[1]) * zoom : 0,
     ty = a ? (50 - a[2]) * zoom : 0;
@@ -956,7 +967,7 @@ function setMapView() {
   );
   if ($('followCamera')) $('followCamera').setAttribute?.('aria-pressed', 'false');
   $('location').innerHTML =
-    '<span>⌖</span> ' +
+    icon('map-pin') +
     esc(
       a?.[0] ??
         (view === 'house'
@@ -1020,7 +1031,7 @@ function updatePlayer() {
   $('player').style.top = state.player.y + '%';
   $('player').querySelector('.player-body').textContent = state.appearance;
   $('player').querySelector('small').textContent = state.name === 'Technician' ? 'You' : state.name;
-  $('player').querySelector('small').style.background = state.color;
+  $('player').querySelector('small').style.setProperty?.('--toolkit', state.color);
   $('miniPlayer').style.left = state.player.x + '%';
   $('miniPlayer').style.top = state.player.y + '%';
 }
@@ -1099,6 +1110,13 @@ $('expandWorld').onclick = () => {
 };
 let keys = new Set(),
   moveFrame = 0;
+// Ways only just pressed: a quick tap, over before the next frame, is still a step.
+const TAP_MS = 90,
+  pressed = new Map();
+function hold(dir) {
+  if (!keys.has(dir)) pressed.set(dir, performance.now());
+  keys.add(dir);
+}
 const directions = {
   ArrowUp: 'up',
   ArrowDown: 'down',
@@ -1123,7 +1141,12 @@ document.addEventListener('keydown', (e) => {
     return;
   if (directions[e.key]) {
     e.preventDefault();
-    keys.add(directions[e.key]);
+    hold(directions[e.key]);
+  }
+  // The space bar jumps, except on something it would press.
+  if (e.key === ' ' && canWalk() && !e.target.closest?.('button, a, summary, [role="button"]')) {
+    e.preventDefault();
+    if (!e.repeat) world3d?.jump();
   }
   if (e.key.toLowerCase() === 'e' && !$('modal').open) {
     e.preventDefault();
@@ -1136,13 +1159,32 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('keyup', (e) => keys.delete(directions[e.key]));
 window.addEventListener('blur', () => keys.clear());
+const canWalk = () => view !== 'sky' && !state.travelScreen && !$('modal').open;
+// Walks the technician for dt seconds the ways held down; with none, they come to a stop.
+function walk(dt) {
+  const now = performance.now(),
+    ways = new Set(canWalk() ? keys : []);
+  for (const [dir, at] of pressed) {
+    // Used at least once, however long the last frame took.
+    if (canWalk()) ways.add(dir);
+    if (now - at > TAP_MS) pressed.delete(dir);
+  }
+  if (!ways.size && !world3d.underWay) return;
+  const { x, y } = state.player;
+  state.player = world3d.steer(state.player, [...ways], dt, { reduced: state.reduced });
+  if (state.player.x === x && state.player.y === y) return;
+  updatePlayer();
+  checkResidentGreetings();
+}
 let visitFrame = 0;
 function movementFrame(t) {
   // Real elapsed time (up to half a second a frame), so a visitor arrives in about the same time
   // on a slow machine as on a fast one rather than walking in slow motion.
-  updateVisit(visitFrame ? Math.min(0.5, (t - visitFrame) / 1000) : 0);
+  const dt = visitFrame ? Math.min(0.5, (t - visitFrame) / 1000) : 0;
+  updateVisit(dt);
   visitFrame = t;
-  if (t - moveFrame > 30) {
+  if (world3d) walk(Math.min(0.25, dt));
+  else if (t - moveFrame > 30) {
     for (const dir of keys) move(dir, 0.55);
     moveFrame = t;
   }
@@ -1152,11 +1194,12 @@ requestAnimationFrame(movementFrame);
 document.querySelectorAll('[data-move]').forEach((b) => {
   b.onpointerdown = (e) => {
     e.preventDefault();
-    keys.add(b.dataset.move);
+    hold(b.dataset.move);
     b.setPointerCapture(e.pointerId);
   };
   b.onpointerup = b.onpointercancel = () => keys.delete(b.dataset.move);
 });
+$('jump').onclick = () => canWalk() && world3d?.jump();
 // Map-unit radius around an area point where E installs devices even if a resident is close by
 // (enterArea lands the technician 5 units from the point, beside that room's resident).
 const INSTALL_RADIUS = 6;
@@ -1314,7 +1357,8 @@ const boardLink = new BoardLink({
   },
 });
 const boardStatusHTML = () =>
-  (boardLink.port ? '● Connected' : '○ Not connected') +
+  '<span class="status-dot' +
+  (boardLink.port ? ' on"></span>Connected' : '"></span>Not connected') +
   (boardLink.port && boardLink.lastLine ? ' · <code>' + esc(boardLink.lastLine) + '</code>' : '');
 function sendBoardOutputs(current = outputs, scales = outputScales) {
   if (boardLink.port && boardSendOutputs)
@@ -1523,11 +1567,13 @@ function renderCoach() {
             esc(s.title) +
             (results[i].done ? ' (done)' : '') +
             '">' +
-            (results[i].done ? '✓' : i + 1) +
+            (results[i].done ? icon('check', 12) : i + 1) +
             '</button></li>',
         )
         .join('') +
-      '</ol><button class="coach-hide" id="coachHide" aria-label="Hide the guide">✕</button></div>' +
+      '</ol><button class="coach-hide" id="coachHide" aria-label="Hide the guide">' +
+      icon('x') +
+      '</button></div>' +
       '<div class="coach-body"><h4>Step ' +
       (index + 1) +
       ' of ' +
@@ -1556,12 +1602,12 @@ function renderCoach() {
         : '<p class="coach-status ' +
           (result.done ? 'ok' : 'wait') +
           '" role="status">' +
-          (result.done ? '✓ ' : '') +
+          (result.done ? icon('check') : '') +
           rich(result.message || '') +
           '</p>') +
       '<div class="coach-nav"><button class="text-btn" id="coachBack"' +
       (index === 0 ? ' disabled' : '') +
-      '>← Back</button>' +
+      '>Back</button>' +
       (step.hints && shown < step.hints.length
         ? '<button class="text-btn" id="coachHint">Hint ' +
           (shown + 1) +
@@ -1573,7 +1619,7 @@ function renderCoach() {
         ? '<button class="' +
           (result.done || step.manual ? 'primary' : 'text-btn') +
           '" id="coachNext">' +
-          (result.done || step.manual ? 'Next step →' : 'Skip for now →') +
+          (result.done || step.manual ? 'Next step' : 'Skip for now') +
           '</button>'
         : '<button class="primary" id="coachTest">Test your solution</button>') +
       '</div></div>',
@@ -1615,11 +1661,13 @@ function renderCode() {
     state.board === 'Raspberry Pi Pico W'
       ? '<option>Raspberry Pi Pico W</option>'
       : '') +
-    '</select><button class="text-btn" id="coachBtn" aria-pressed="true" aria-controls="coach">Guide</button><button class="text-btn" id="languageHelp">Language guide</button></div><div class="editor-actions"><button id="explainBtn" aria-pressed="false" title="Add or remove plain-English comments">Explain</button><button id="formatBtn" title="Format code (Shift+Alt+F)" aria-keyshortcuts="Shift+Alt+F">Format</button><button id="resetCode" title="Reset starter code">↺ Reset</button><button id="stopBtn">■ Stop</button><button class="primary" id="runBtn">▶ Run</button></div></div><div class="hunt-banner" id="huntBanner" hidden></div><div class="editor-wrap" id="editorWrap"><div class="line-numbers" id="lineNumbers"></div><div class="code-scroll" id="codeScroll"><pre class="highlight" id="highlight" aria-hidden="true"></pre><textarea class="code-input" id="codeInput" spellcheck="false" autocapitalize="off" aria-label="Student program code. Press Escape, then Tab, to leave the editor."></textarea></div></div><div class="diag-panel" id="diagPanel" hidden><ul id="diagList" aria-label="Code checks"></ul></div><p class="diag-message" id="diagMessage" role="status" aria-live="polite" hidden></p><div class="editor-status"><span id="editorStatus">' +
+    '</select><button class="text-btn" id="coachBtn" aria-pressed="true" aria-controls="coach">Guide</button><button class="text-btn" id="languageHelp">Language guide</button></div><div class="editor-actions"><button id="explainBtn" aria-pressed="false" title="Add or remove plain-English comments">Explain</button><button id="formatBtn" title="Format code (Shift+Alt+F)" aria-keyshortcuts="Shift+Alt+F">Format</button><button id="resetCode" title="Reset starter code">Reset</button><button id="stopBtn">Stop</button><button class="primary" id="runBtn">' +
+    icon('play', 14) +
+    'Run</button></div></div><div class="hunt-banner" id="huntBanner" hidden></div><div class="editor-wrap" id="editorWrap"><div class="line-numbers" id="lineNumbers"></div><div class="code-scroll" id="codeScroll"><pre class="highlight" id="highlight" aria-hidden="true"></pre><textarea class="code-input" id="codeInput" spellcheck="false" autocapitalize="off" aria-label="Student program code. Press Escape, then Tab, to leave the editor."></textarea></div></div><div class="diag-panel" id="diagPanel" hidden><ul id="diagList" aria-label="Code checks"></ul></div><p class="diag-message" id="diagMessage" role="status" aria-live="polite" hidden></p><div class="editor-status"><span id="editorStatus">' +
     (running ? 'Running · simulated devices connected' : 'Ready when you are') +
     '</span><button class="diag-summary" id="diagSummary" aria-expanded="false" aria-controls="diagPanel" hidden></button><span id="cursorPos">Ln 1, Col 1</span></div>' +
     SerialPlotter.markup() +
-    '</div><aside class="live-panel"><div class="live-title"><span>Live readings</span><span id="liveTime">0.0 s</span></div><p>Watch your code come to life.</p><div id="liveReadings"></div><div class="serial"><div class="serial-title"><span>Serial monitor</span><button id="clearSerial">Clear</button></div><pre id="serialText"></pre></div></aside></div>';
+    '</div><aside class="live-panel"><div class="live-title"><span>Live readings</span><span id="liveTime">0.0 s</span></div><div id="liveReadings"></div><div class="serial"><div class="serial-title"><span>Serial monitor</span><button id="clearSerial">Clear</button></div><pre id="serialText"></pre></div></aside></div>';
   $('languageSelect').value = state.language;
   $('boardSelect').value = state.board;
   $('codeInput').value = code();
@@ -1870,7 +1918,7 @@ function renderHighlight() {
   $('highlight').innerHTML =
     highlight(el.value, state.language, { caret, errorLine, diagnostics, lineClasses }) + '\n';
 }
-const diagIcon = (d) => (d.severity === 'warning' ? '⚠' : 'ⓘ');
+const diagIcon = (d) => icon(d.severity === 'warning' ? 'triangle-alert' : 'info', 14);
 function renderDiagnosticList() {
   const summary = $('diagSummary');
   if (!summary) return;
@@ -1879,8 +1927,8 @@ function renderDiagnosticList() {
   summary.hidden = !diagnostics.length;
   summary.className = 'diag-summary' + (warnings ? ' has-warnings' : '');
   summary.textContent = [
-    warnings ? '⚠ ' + warnings + (warnings === 1 ? ' warning' : ' warnings') : '',
-    tips ? 'ⓘ ' + tips + (tips === 1 ? ' tip' : ' tips') : '',
+    warnings ? warnings + (warnings === 1 ? ' warning' : ' warnings') : '',
+    tips ? tips + (tips === 1 ? ' tip' : ' tips') : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -1898,7 +1946,7 @@ function renderDiagnosticList() {
         i +
         '"><span>' +
         diagIcon(d) +
-        ' Ln ' +
+        'Ln ' +
         d.line +
         '</span>' +
         esc(d.message) +
@@ -1918,7 +1966,7 @@ function updateDiagnosticMessage() {
     here = diagnostics.find((d) => d.line === line);
   message.hidden = !here;
   message.className = 'diag-message ' + (here?.severity || '');
-  message.textContent = here ? diagIcon(here) + ' Ln ' + here.line + ': ' + here.message : '';
+  message.innerHTML = here ? diagIcon(here) + 'Ln ' + here.line + ': ' + esc(here.message) : '';
 }
 function jumpToDiagnostic(index) {
   const d = diagnostics[index],
@@ -2025,7 +2073,7 @@ function renderInventory() {
     (a, b) => Number(required.includes(b.id)) - Number(required.includes(a.id)),
   );
   $('benchContent').innerHTML =
-    '<div class="inventory-panel"><div class="bench-heading"><div><h3>Your component toolkit</h3><p>Explore a location, choose a device, and install it. Mission components are highlighted.</p></div><button class="outline" id="goWiring">Open wiring</button></div><div class="component-grid">' +
+    '<div class="inventory-panel"><div class="bench-heading"><div><h3>Components</h3><p>Choose a device and install it where it is needed. This quest’s are outlined.</p></div><button class="outline" id="goWiring">Open wiring</button></div><div class="component-grid">' +
     sorted
       .map((c) => {
         let installed = ds.some((d) => d.id === c.id),
@@ -2038,14 +2086,14 @@ function renderInventory() {
           '<article class="component-card ' +
           (required.includes(c.id) ? 'required' : '') +
           '">' +
-          (installed ? '<span class="installed-badge">✓ Installed</span>' : '') +
+          (installed ? '<span class="installed-badge">Installed</span>' : '') +
           '<div class="component-icon">' +
-          esc(c.icon) +
+          deviceIcon(c.id, 18) +
           '</div><h4>' +
           esc(c.name) +
           '</h4><div class="component-label">' +
           (c.output ? 'Actuator · OUT' : c.analog ? 'Sensor · ADC' : 'Sensor · IN') +
-          (required.includes(c.id) ? ' · QUEST' : '') +
+          (required.includes(c.id) ? ' · Quest' : '') +
           '</div><p>' +
           esc(c.desc) +
           '</p><button data-install="' +
@@ -2056,7 +2104,7 @@ function renderInventory() {
           (installed
             ? 'Installed'
             : unlocked
-              ? '＋ Install component'
+              ? 'Install component'
               : 'Unlock at ' + ADVANCED_COMPONENT_XP + ' XP') +
           '</button></article>'
         );
@@ -2081,7 +2129,7 @@ function installDialog(id) {
   modal(
     'Install ' + c.name,
     '<div class="install-dialog"><div class="component-icon">' +
-      esc(c.icon) +
+      deviceIcon(c.id, 18) +
       '</div><p>' +
       esc(c.desc) +
       '</p><label for="installArea">Installation point</label><select id="installArea">' +
@@ -2094,7 +2142,8 @@ function installDialog(id) {
     free &&
     (focusArea?.[3]?.regionalNeighbour ||
       focusArea?.[3]?.civicSection ||
-      focusArea?.[3]?.recreation)
+      focusArea?.[3]?.recreation ||
+      focusArea?.[3]?.landmark)
   )
     $('installArea').value = focusArea[0];
   $('confirmInstall').onclick = () => {
@@ -2147,8 +2196,6 @@ function renderWiring() {
           .map(
             (d) =>
               '<div class="wiring-row"><div><strong>' +
-              esc(d.icon) +
-              ' ' +
               esc(d.name) +
               '</strong><small>' +
               esc(d.area) +
@@ -2181,16 +2228,18 @@ function renderWiring() {
               esc(d.id) +
               '" aria-label="Remove ' +
               esc(d.name) +
-              '">×</button></div>',
+              '">' +
+              icon('x') +
+              '</button></div>',
           )
           .join('')) +
     '<div id="wireErrors">' +
     (errors.length
       ? '<div class="wire-error">' + errors.map(esc).join('<br>') + '</div>'
       : ds.length
-        ? '<div class="wire-good">✓ All connections are valid. GPIO numbers in your code must match this panel.</div>'
+        ? '<div class="wire-good">All connections are valid. GPIO numbers in your code must match this panel.</div>'
         : '') +
-    '</div><div class="bench-heading" style="margin-top:20px"><button class="outline" id="connectAll">Connect recommended circuit</button><button class="primary" id="goCode">Open code editor</button></div></div></div></div>';
+    '</div><div class="bench-heading bench-foot"><button class="outline" id="connectAll">Connect recommended circuit</button><button class="primary" id="goCode">Open code editor</button></div></div></div></div>';
   $('wireBoard').value = state.board;
   $('wireBoard').onchange = () => changeBoard($('wireBoard').value);
   $('connectAll').onclick = () => {
@@ -2284,7 +2333,7 @@ function run() {
   renderHighlight();
   logs = ['Controller connected. Program started.'];
   simTime = 0;
-  worker = new Worker('sim-worker.js', { type: 'module' });
+  worker = new Worker('sim/sim-worker.js', { type: 'module' });
   // Each run starts with a fresh broker: no messages, network online, switches off.
   mqttMessages = [];
   brokerOnline = true;
@@ -2498,7 +2547,7 @@ function setDayNight(night) {
   save();
   // Say who now needs what, if the switch made a request urgent.
   toast(
-    (night ? '☾ Night: it is dark outside. ' : '☀ Day: the sun is up. ') +
+    (night ? 'Night: it is dark outside. ' : 'Day: the sun is up. ') +
       (situationAlert || (night ? 'Do your lights come on?' : '')),
   );
 }
@@ -2530,9 +2579,7 @@ function checkSituation() {
   situationIndices = new Set(needs.map((n) => n.index));
   renderSituation(needs);
   situationAlert = fresh?.length
-    ? fresh[0].reason.icon +
-      ' ' +
-      fresh[0].reason.text +
+    ? fresh[0].reason.text +
       ': ' +
       fresh[0].quest.resident +
       ' needs “' +
@@ -2554,9 +2601,9 @@ function renderSituation(needs = currentNeeds()) {
             (n.index === state.mission ? ' current' : '') +
             '" data-needed-quest="' +
             n.index +
-            '"><span aria-hidden="true">' +
-            esc(n.reason.icon) +
-            '</span><span><small>' +
+            '">' +
+            icon(n.reason.icon) +
+            '<span><small>' +
             esc(n.reason.text) +
             '</small>' +
             esc(n.quest.resident) +
@@ -2573,20 +2620,20 @@ function renderSituation(needs = currentNeeds()) {
     .forEach((b) => (b.onclick = () => selectMission(Number(b.dataset.neededQuest))));
   const reason = free || activeFault ? null : situationReason(mission(), state.env);
   $('situationLine').hidden = !reason;
-  $('situationLine').textContent = reason
-    ? reason.icon + ' ' + reason.text + ', so ' + mission().resident + ' needs this now.'
+  $('situationLine').innerHTML = reason
+    ? icon(reason.icon) + esc(reason.text + ', so ' + mission().resident + ' needs this now')
     : '';
 }
 function updateReadings() {
   checkSituation();
   const dark = isNight();
   $('dayLabel').textContent = dark ? 'Nighttime' : 'Daytime';
-  $('dayIcon').textContent = dark ? '☾' : '☀';
+  $('dayIcon').innerHTML = icon(dark ? 'moon' : 'sun');
   $('dayNightToggle').setAttribute('aria-pressed', String(dark));
   $('dayNightToggle').title = dark ? 'Switch to day' : 'Switch to night';
   for (const [signal, meta] of Object.entries(envMeta)) {
     if ($('value-' + signal))
-      $('value-' + signal).textContent = Math.round(state.env[signal]) + meta[2];
+      $('value-' + signal).textContent = Math.round(state.env[signal]) + meta[1];
     let range = $('env-' + signal);
     if (range && document.activeElement !== range) range.value = state.env[signal];
   }
@@ -2605,8 +2652,7 @@ function updateReadings() {
             : state.env[d.signal]);
         return (
           '<div class="live-reading"><span>' +
-          esc(d.icon) +
-          ' &nbsp; ' +
+          deviceIcon(d.id) +
           esc(d.name) +
           '</span><strong>' +
           esc(raw) +
@@ -2619,8 +2665,7 @@ function updateReadings() {
         .map(
           (d) =>
             '<div class="live-reading"><span>' +
-            esc(d.icon) +
-            ' &nbsp; ' +
+            deviceIcon(d.id) +
             esc(d.name) +
             '</span><strong class="output-state ' +
             ((outputs[d.pin] || 0) > 0 ? 'on' : '') +
@@ -2678,10 +2723,13 @@ function renderEffects() {
         (on ? 'spinning' : '') +
         '" style="animation-duration:' +
         Math.max(0.15, 1 / Math.max(1, 5.1 * outputLevel(outputs[d.pin], outputScales[d.pin]))) +
-        's">✣</span>';
+        's">' +
+        icon('fan', 36) +
+        '</span>';
     if (['pump', 'valve'].includes(d.id) && on && state.env.tank > 0)
       effect = '<div class="water-flow"></div>';
-    if (d.id === 'buzzer' && on) effect = '<span class="buzzer-alert">◉</span>';
+    if (d.id === 'buzzer' && on)
+      effect = '<span class="buzzer-alert">' + icon('bell', 32) + '</span>';
     if (['servo', 'gate'].includes(d.id))
       effect =
         '<span class="servo-door" style="transform:rotate(' +
@@ -2705,7 +2753,8 @@ function renderEffects() {
             ? 'Overwatered'
             : 'Healthy plants') +
         '</span>';
-    if (d.id === 'ac' && on) effect = '<span class="buzzer-alert" style="color:#b0d5ee">❄</span>';
+    if (d.id === 'ac' && on)
+      effect = '<span class="buzzer-alert cold">' + icon('snowflake', 32) + '</span>';
     html +=
       '<div class="device-effect" style="left:' +
       x +
@@ -2716,9 +2765,8 @@ function renderEffects() {
       '<span class="device-label ' +
       (on ? 'on' : '') +
       '">' +
-      esc(d.icon) +
-      ' ' +
-      (d.output ? (on ? 'ON' : 'OFF') : 'GPIO ' + esc(d.pin)) +
+      deviceIcon(d.id, 12) +
+      (d.output ? (on ? 'On' : 'Off') : 'GPIO ' + esc(d.pin)) +
       '</span></div>';
   }
   if (project().devices.some((d) => d.id === 'led' && (outputs[d.pin] || 0) > 0)) {
@@ -2959,7 +3007,7 @@ function finishTests(m, ds) {
     }
     logs = [m.resident + ': Great work! ' + m.title + ' is complete.'];
     residentReacts(m.resident, 'thanks');
-    toast('✦ Quest complete! ' + m.badge + ' badge · ' + m.xp + ' XP');
+    toast('Quest complete: ' + m.badge + ' badge, ' + m.xp + ' XP');
   } else {
     logs = ['Tests found something to improve. Review the failed scenarios.'];
     residentReacts(m.resident, 'fail');
@@ -3020,7 +3068,7 @@ function renderTests() {
     esc(m.title) +
     ' · mission tests</h3><p>' +
     esc(m.goal) +
-    '</p></div><button class="primary" id="testAgain">▶ Run all tests</button></div>' +
+    '</p></div><button class="primary" id="testAgain">Run all tests</button></div>' +
     (!testResults.length
       ? '<div class="empty-bench">Your solution is tested against normal conditions, exact thresholds, and relevant failures. Install and wire the components, then test your code.</div>'
       : testResults
@@ -3033,7 +3081,7 @@ function renderTests() {
               '</small></div><span class="' +
               (r.pass ? 'passed' : 'failed') +
               '">' +
-              (r.pass ? '✓ Passed' : '× Failed') +
+              (r.pass ? 'Passed' : 'Failed') +
               '</span></div>',
           )
           .join('') +
@@ -3041,7 +3089,7 @@ function renderTests() {
         (currentPassed ? '' : 'fail') +
         '">' +
         (currentPassed
-          ? '✓ All scenarios passed. ' +
+          ? 'All scenarios passed. ' +
             esc(m.resident) +
             ' says: “That’s exactly what I needed!” Your ' +
             esc(m.badge) +
@@ -3126,7 +3174,14 @@ function renderUnderstanding() {
           : ' Excellent: you understand how your program works.') +
         '</p><ul class="u-summary">' +
         questions
-          .map((q) => '<li>' + (answers[q.id]?.first ? '✓ ' : '↺ ') + rich(q.prompt) + '</li>')
+          .map(
+            (q) =>
+              '<li>' +
+              icon(answers[q.id]?.first ? 'check' : 'rotate-ccw') +
+              '<span>' +
+              rich(q.prompt) +
+              '</span></li>',
+          )
           .join('') +
         '</ul><button class="outline" id="understandReview">Review the questions</button>',
     );
@@ -3166,14 +3221,14 @@ function renderUnderstanding() {
         ? '<p class="u-feedback ' +
           (chosen === q.answer ? 'ok' : 'no') +
           '" role="status">' +
-          (chosen === q.answer ? '✓ Correct. ' : 'Not quite. ') +
+          (chosen === q.answer ? icon('check') + 'Correct. ' : 'Not quite. ') +
           rich(q.choices[chosen].why.replace(/^Right\. /, '')) +
           (chosen === q.answer ? '' : ' Try another answer.') +
           '</p>'
         : '') +
       (solved
         ? '<button class="primary" id="understandNext">' +
-          (index < questions.length - 1 ? 'Next question →' : 'See your results') +
+          (index < questions.length - 1 ? 'Next question' : 'See your results') +
           '</button>'
         : ''),
   );
@@ -3185,7 +3240,7 @@ function renderUnderstanding() {
           state.xp += result.xp;
           record.xp = (record.xp || 0) + result.xp;
           $('xp').textContent = state.xp;
-          toast('✦ Right first time · +' + result.xp + ' XP');
+          toast('Right first time · +' + result.xp + ' XP');
         }
         save();
         renderUnderstanding();
@@ -3246,7 +3301,7 @@ function selectMission(index) {
 function questList() {
   const needed = new Map(currentNeeds().map((n) => [n.index, n.reason]));
   modal(
-    'Your neighborhood quests',
+    'Quests',
     activeMissions()
       .map(
         (m, i) =>
@@ -3255,7 +3310,7 @@ function questList() {
           '" data-quest="' +
           i +
           '"><span>' +
-          String(i + 1).padStart(2, '0') +
+          (i + 1) +
           '</span><div><strong>' +
           esc(m.title) +
           '</strong><small>' +
@@ -3264,11 +3319,11 @@ function questList() {
           esc(m.learn.join(' · ')) +
           (needed.has(i)
             ? '<b class="needed-tag">' +
-              esc(needed.get(i).icon + ' Needed now: ' + needed.get(i).text.toLowerCase()) +
+              esc('Needed now: ' + needed.get(i).text.toLowerCase()) +
               '</b>'
             : '') +
           '</small></div><em>' +
-          (currentCompletions()[missionKey(i)] ? '✓ Complete' : m.xp + ' XP') +
+          (currentCompletions()[missionKey(i)] ? 'Complete' : m.xp + ' XP') +
           '</em></button>',
       )
       .join('') +
@@ -3280,14 +3335,16 @@ function questList() {
             (activeFault?.id === q.id ? 'selected' : '') +
             '" data-teacher-quest="' +
             q.id +
-            '"><span>✎</span><div><strong>' +
+            '"><span>' +
+            icon('pencil') +
+            '</span><div><strong>' +
             esc(q.title) +
             '</strong><small>' +
             esc(q.resident) +
             ' · ' +
             esc(q.learn.join(' · ')) +
             '</small></div><em>' +
-            (currentCompletions()['fault:' + q.id] ? '✓ Complete' : q.xp + ' XP') +
+            (currentCompletions()['fault:' + q.id] ? 'Complete' : q.xp + ' XP') +
             '</em></button>',
         )
         .join('') +
@@ -3342,7 +3399,7 @@ $('hintBtn').onclick = () => {
 // Every change to Free build goes through here so the button always names the way back.
 function setFree(on) {
   free = !!on;
-  $('freeBtn').textContent = free ? '⚑ Back to quests' : '◇ Free build';
+  $('freeBtn').textContent = free ? 'Back to quests' : 'Free build';
 }
 $('freeBtn').onclick = () => {
   stop(false);
@@ -3355,7 +3412,7 @@ $('freeBtn').onclick = () => {
 };
 function progress() {
   modal(
-    'Your technician journey',
+    'Badges',
     '<div class="guide"><p>You’ve earned <strong>' +
       state.xp +
       ' XP</strong> and completed <strong>' +
@@ -3364,14 +3421,14 @@ function progress() {
       activeMissions().length +
       '</strong> ' +
       (state.difficulty === 'advanced' && currentLocation() ? 'advanced ' : '') +
-      'neighborhood quests.</p></div><div class="badges">' +
+      'quests.</p></div><div class="badges">' +
       activeMissions()
         .map(
           (m, i) =>
             '<div class="badge ' +
             (currentCompletions()[missionKey(i)] ? '' : 'locked') +
             '"><span class="badge-icon">' +
-            BADGE_ICONS[i % BADGE_ICONS.length] +
+            badgeIcon(i, 18) +
             '</span><strong>' +
             esc(m.badge) +
             '</strong><small>' +
@@ -3399,7 +3456,7 @@ function setTheme(preference, persist = true) {
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   const toggle = $('themeToggle'),
     label = dark ? 'Switch to light mode' : 'Switch to dark mode';
-  toggle.textContent = dark ? '☀' : '☾';
+  toggle.innerHTML = icon(dark ? 'sun' : 'moon', 18);
   toggle.setAttribute('aria-label', label);
   toggle.setAttribute('title', label);
   toggle.setAttribute('aria-pressed', String(dark));
@@ -3414,9 +3471,19 @@ themeMedia.addEventListener?.('change', () => {
 setTheme(state.theme, false);
 function settings() {
   modal(
-    'Make yourself comfortable',
+    'Settings',
     '<label class="setting-row"><span>Appearance<small>Choose a theme or follow your device settings.</small></span><select id="themeSetting" aria-label="Appearance theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select></label><label class="setting-row"><span>Reduced motion<small>Keep effects visible without looping animations.</small></span><input id="reducedSetting" type="checkbox" ' +
       (state.reduced ? 'checked' : '') +
+      '></label><label class="setting-row"><span>Detailed graphics<small>' +
+      (world3d && world3d.renderer?.canDetail === false
+        ? 'Not available on this device: it has no graphics chip the browser can use.'
+        : 'Sunlight, shadows, leaves and weather. Turn off if the world feels slow.') +
+      '</small></span><input id="detailSetting" type="checkbox" ' +
+      (world3d && world3d.renderer?.canDetail === false
+        ? 'disabled'
+        : state.detailedGraphics !== false
+          ? 'checked'
+          : '') +
       '></label><label class="setting-row"><span>Code suggestions<small>Suggest names and show what each function needs while you type (Ctrl+Space to ask).</small></span><input id="suggestSetting" type="checkbox" ' +
       (state.codeSuggestions !== false ? 'checked' : '') +
       '></label><label class="setting-row"><span>Sound effects<small>Optional buzzer alerts. Sound is off by default.</small></span><input id="soundSetting" type="checkbox" ' +
@@ -3425,7 +3492,7 @@ function settings() {
       (globalThis.iotQuestInstall?.available()
         ? '<div class="setting-row"><span>Install app<small>Add IoT Quest to this device so it opens in its own window and works offline.</small></span><button class="outline" id="installApp">Install</button></div>'
         : '') +
-      '<div class="setting-row"><span>Get the latest version<small>Forget the saved offline copy and load the newest IoT Quest. Your progress is kept.</small></span><button class="outline" id="freshStart">Reload latest</button></div>' +
+      '<div class="setting-row"><span>Get the latest version<small>Forget the saved offline copy and load the newest IoT Quest. Your progress is kept.<small id="runningVersion"></small></small></span><button class="outline" id="freshStart">Reload latest</button></div>' +
       '<div class="guide"><p>Progress is stored in this browser. Export your project to keep a portable copy.</p></div><div class="bench-actions"><button class="outline" id="exportSettings">Export project</button><button class="outline" id="importSettings">Import project…</button></div><button class="outline" id="resetProgress">Reset local progress…</button>',
   );
   $('resetProgress').onclick = () => {
@@ -3443,6 +3510,10 @@ function settings() {
         toast('IoT Quest is installed on this device.');
       $('installApp').closest('.setting-row').remove();
     };
+  // The build's content stamp: the same on two devices means they run the same copy.
+  globalThis.iotQuestVersion?.().then((version) => {
+    if (version && $('runningVersion')) $('runningVersion').textContent = 'This copy: ' + version;
+  });
   $('freshStart').onclick = () => {
     save();
     globalThis.iotQuestFreshStart?.() ?? location.reload();
@@ -3452,6 +3523,11 @@ function settings() {
   $('reducedSetting').onchange = () => {
     state.reduced = $('reducedSetting').checked;
     document.body.classList.toggle('reduced-motion', state.reduced);
+    save();
+  };
+  $('detailSetting').onchange = () => {
+    state.detailedGraphics = $('detailSetting').checked;
+    world3d?.renderer.setDetailed?.(state.detailedGraphics);
     save();
   };
   $('suggestSetting').onchange = () => {
@@ -3468,7 +3544,7 @@ function settings() {
 $('settingsBtn').onclick = settings;
 $('characterBtn').onclick = () => {
   modal(
-    'Your IoT technician',
+    'Your technician',
     '<label class="setting-row"><span>Technician name</span><input id="nameSetting" type="text" maxlength="18" value="' +
       esc(state.name) +
       '"></label><label class="setting-row"><span>Character appearance</span><select id="appearanceSetting" class="board-select" aria-label="Character appearance"><option value="🧑‍🔧">Technician</option><option value="👩🏽‍🔧">Garden engineer</option><option value="👨🏻‍🔧">Home engineer</option></select></label><label class="setting-row"><span>Toolkit colour</span><input id="colorSetting" type="color" value="' +
@@ -3495,14 +3571,14 @@ $('characterBtn').onclick = () => {
 };
 function languageGuide() {
   modal(
-    'Your programming field guide',
-    '<div class="guide"><h3>Two languages. One connected world.</h3><p>Arduino runs <code>setup()</code> once and <code>loop()</code> every simulation tick. MicroPython creates its pin objects once, then runs a <code>while True:</code> loop. Switch languages to load its starter without losing devices or wires.</p><h3>Supported language subset</h3><p>Numbers (including hex such as <code>0xFF</code> and <code>1000UL</code>), booleans, strings, variables, arithmetic (+ − * / %), bit operators (&amp; | ^ ~ &lt;&lt; &gt;&gt;), comparisons, logical operators, assignments including <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code> and <code>%=</code>, if/else (and Python elif), while loops with <code>break</code> and <code>continue</code>, functions with parameters and return values. Arduino also has casts such as <code>(float)x</code>, the <code>?:</code> operator, <code>static</code> local variables and several declarations on one line (<code>int a, b = 2;</code>); Python has chained comparisons such as <code>18 &lt;= temp &lt;= 26</code>. Use <code>delay(ms)</code> or <code>time.sleep_ms(ms)</code> to pause until the next tick. Integer C variables drop decimals, so <code>7 / 2</code> is 3, and whole numbers wrap at 32 bits like on the board; Python has <code>//</code> and <code>global</code>. Blocks use braces in Arduino and consistent indentation in Python (four spaces per level is usual). Variables must be declared with a type in Arduino before you assign to them. Joining text and a number needs <code>str(x)</code> in Python; in Arduino print the parts separately, e.g. <code>Serial.print("T: "); Serial.println(t);</code>.</p><p>Arduino: <code>pinMode</code>, <code>digitalRead</code>, <code>digitalWrite</code>, <code>analogRead</code>, <code>analogWrite</code>, <code>servoWrite</code>, <code>millis</code>, <code>delay</code>, <code>map</code>, <code>constrain</code>, <code>abs/min/max</code>, <code>Serial.begin/print/println</code> (<code>print</code> continues a line; <code>println</code> ends it; decimals print with 2 places, or <code>println(x, 3)</code> for 3). Print <code>label:value</code> pairs, e.g. <code>Serial.print("light:"); Serial.println(light);</code>, to graph them in the Serial plotter.</p><p>MicroPython: <code>Pin</code>, <code>ADC</code>, <code>PWM</code>; <code>value</code>, <code>on/off</code>, <code>read</code>, <code>read_u16</code>, <code>duty/duty_u16</code>, <code>freq</code>; <code>time.ticks_ms</code>, <code>time.ticks_diff</code>, <code>time.sleep/sleep_ms</code>, <code>print</code>. Helpers: <code>abs/min/max/int/float/round/str</code>. On the Raspberry Pi Pico, analogue pins only have <code>read_u16()</code> (use <code>read_u16() &gt;&gt; 4</code> for 0–4095) and PWM only <code>duty_u16()</code>; <code>read()</code> and <code>duty()</code> are ESP32 only.</p><h3>Virtual device readings</h3><p>Light, moisture, rain, tank and potentiometer: 0–4095, or 0–65520 with <code>read_u16()</code>. Temperature is a calibrated Celsius channel; distance is centimetres. These virtual channels replace physical sensor libraries for beginner exercises. <code>digitalWrite</code> values are 0/1. PWM uses 0–255 (<code>analogWrite</code>), 0–1023 (<code>duty</code>) or 0–65535 (<code>duty_u16</code>); <code>servoWrite</code> uses 0–180 degrees.</p><h3>Timing & sandbox limits</h3><p>One tick is 200 ms at 1× speed. A delay suspends the program until the next tick and resumes on the following line; its argument does not schedule a real sleep. Use <code>millis()</code> or <code>time.ticks_ms()</code> for accurate simulated timing. Every tick has a 20,000-operation budget and runs in an isolated worker. Infinite loops produce a useful error.</p><h3>Unsupported features</h3><p>This is a teaching interpreter, not a complete compiler. Arrays, lists, dictionaries, classes, pointers, for loops, comprehensions, external libraries, #include, hardware interrupts, network access, dynamic code, and file access are unsupported. Unsupported syntax stops the program with an error. Motors and pumps use virtual driver modules.</p></div>',
+    'Language guide',
+    '<div class="guide"><h3>Arduino C++ and MicroPython</h3><p>Arduino runs <code>setup()</code> once and <code>loop()</code> every simulation tick. MicroPython creates its pin objects once, then runs a <code>while True:</code> loop. Switch languages to load its starter without losing devices or wires.</p><h3>Supported language subset</h3><p>Numbers (including hex such as <code>0xFF</code> and <code>1000UL</code>), booleans, strings, variables, arithmetic (+ − * / %), bit operators (&amp; | ^ ~ &lt;&lt; &gt;&gt;), comparisons, logical operators, assignments including <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code> and <code>%=</code>, if/else (and Python elif), while loops with <code>break</code> and <code>continue</code>, functions with parameters and return values. Arduino also has casts such as <code>(float)x</code>, the <code>?:</code> operator, <code>static</code> local variables and several declarations on one line (<code>int a, b = 2;</code>); Python has chained comparisons such as <code>18 &lt;= temp &lt;= 26</code>. Use <code>delay(ms)</code> or <code>time.sleep_ms(ms)</code> to pause until the next tick. Integer C variables drop decimals, so <code>7 / 2</code> is 3, and whole numbers wrap at 32 bits like on the board; Python has <code>//</code> and <code>global</code>. Blocks use braces in Arduino and consistent indentation in Python (four spaces per level is usual). Variables must be declared with a type in Arduino before you assign to them. Joining text and a number needs <code>str(x)</code> in Python; in Arduino print the parts separately, e.g. <code>Serial.print("T: "); Serial.println(t);</code>.</p><p>Arduino: <code>pinMode</code>, <code>digitalRead</code>, <code>digitalWrite</code>, <code>analogRead</code>, <code>analogWrite</code>, <code>servoWrite</code>, <code>millis</code>, <code>delay</code>, <code>map</code>, <code>constrain</code>, <code>abs/min/max</code>, <code>Serial.begin/print/println</code> (<code>print</code> continues a line; <code>println</code> ends it; decimals print with 2 places, or <code>println(x, 3)</code> for 3). Print <code>label:value</code> pairs, e.g. <code>Serial.print("light:"); Serial.println(light);</code>, to graph them in the Serial plotter.</p><p>MicroPython: <code>Pin</code>, <code>ADC</code>, <code>PWM</code>; <code>value</code>, <code>on/off</code>, <code>read</code>, <code>read_u16</code>, <code>duty/duty_u16</code>, <code>freq</code>; <code>time.ticks_ms</code>, <code>time.ticks_diff</code>, <code>time.sleep/sleep_ms</code>, <code>print</code>. Helpers: <code>abs/min/max/int/float/round/str</code>. On the Raspberry Pi Pico, analogue pins only have <code>read_u16()</code> (use <code>read_u16() &gt;&gt; 4</code> for 0–4095) and PWM only <code>duty_u16()</code>; <code>read()</code> and <code>duty()</code> are ESP32 only.</p><h3>Virtual device readings</h3><p>Light, moisture, rain, tank and potentiometer: 0–4095, or 0–65520 with <code>read_u16()</code>. Temperature is a calibrated Celsius channel; distance is centimetres. These virtual channels replace physical sensor libraries for beginner exercises. <code>digitalWrite</code> values are 0/1. PWM uses 0–255 (<code>analogWrite</code>), 0–1023 (<code>duty</code>) or 0–65535 (<code>duty_u16</code>); <code>servoWrite</code> uses 0–180 degrees.</p><h3>Timing & sandbox limits</h3><p>One tick is 200 ms at 1× speed. A delay suspends the program until the next tick and resumes on the following line; its argument does not schedule a real sleep. Use <code>millis()</code> or <code>time.ticks_ms()</code> for accurate simulated timing. Every tick has a 20,000-operation budget and runs in an isolated worker. Infinite loops produce a useful error.</p><h3>Unsupported features</h3><p>This is a teaching interpreter, not a complete compiler. Arrays, lists, dictionaries, classes, pointers, for loops, comprehensions, external libraries, #include, hardware interrupts, network access, dynamic code, and file access are unsupported. Unsupported syntax stops the program with an error. Motors and pumps use virtual driver modules.</p></div>',
   );
 }
 function help() {
   modal(
-    'Welcome to Willowbrook',
-    '<div class="guide"><p>You’re the neighborhood IoT technician. A little observation and a little code can make this home smarter.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; E interacts. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
+    'How to play',
+    '<div class="guide"><p>You’re the neighbourhood’s IoT technician. People ask for help, and you fix it with sensors, wires and code.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; the space bar jumps; E interacts. Balls, boxes, cones and buckets can be kicked and knocked over. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
   );
   $('guideLang').onclick = () => {
     $('modal').close();
@@ -3521,7 +3597,7 @@ document.querySelectorAll('[data-nav]').forEach(
         switchTab('inventory');
         $('benchContent').scrollIntoView({
           behavior: state.reduced ? 'auto' : 'smooth',
-          block: 'center',
+          block: 'start',
         });
       } else if (v === 'progress') progress();
       else help();
@@ -3720,7 +3796,7 @@ function renderHunt() {
     input.readOnly = true;
     const line = input.value.slice(0, input.selectionStart).split('\n').length;
     banner.innerHTML =
-      '<div><strong>🐞 Spot the bugs</strong><p>This program has <b>' +
+      '<div><strong>Spot the bugs</strong><p>This program has <b>' +
       hunt.bugs.length +
       ' bugs</b> on different lines. Click a line number, or put the cursor on a line and press Flag. Then check your answers.</p></div><div class="bench-actions"><button class="outline" id="flagLine">' +
       (hunt.flagged.includes(line) ? 'Unflag line ' : 'Flag line ') +
@@ -3740,8 +3816,8 @@ function renderHunt() {
       // After edits, line numbers may no longer match what is on screen.
       at = (line) => (hunt.checkedCode === code() ? ' · Ln ' + line : '');
     banner.innerHTML =
-      '<div><strong>🐞 ' +
-      (score.perfect ? 'All bugs spotted!' : 'Found ' + score.found + ' of ' + score.total) +
+      '<div><strong>' +
+      (score.perfect ? 'Every bug found' : 'Found ' + score.found + ' of ' + score.total) +
       '</strong><ul class="hunt-results">' +
       hunt.bugs
         .map(
@@ -3749,7 +3825,7 @@ function renderHunt() {
             '<li class="' +
             (hunt.flagged.includes(b.line) ? 'found' : 'missed') +
             '"><span>' +
-            (hunt.flagged.includes(b.line) ? '✓ Found' : '✗ Missed') +
+            (hunt.flagged.includes(b.line) ? 'Found' : 'Missed') +
             at(b.line) +
             '</span>' +
             esc(b.explain) +
@@ -3759,9 +3835,9 @@ function renderHunt() {
         )
         .join('') +
       score.wrong
-        .map((l) => '<li class="wrong"><span>○ Flagged' + at(l) + '</span>This line was fine.</li>')
+        .map((l) => '<li class="wrong"><span>Flagged' + at(l) + '</span>This line was fine.</li>')
         .join('') +
-      '</ul><p>Fix the bugs, then run the tests to prove the repair.</p></div><div class="bench-actions"><button class="primary" id="huntTest">▶ Run tests</button><button class="outline" id="huntAgain">New bugs</button><button class="text-btn" id="leaveHunt">Back to quest</button></div>';
+      '</ul><p>Fix the bugs, then run the tests to prove the repair.</p></div><div class="bench-actions"><button class="primary" id="huntTest">Run tests</button><button class="outline" id="huntAgain">New bugs</button><button class="text-btn" id="leaveHunt">Back to quest</button></div>';
     $('huntTest').onclick = testSolution;
     $('huntAgain').onclick = () => startBugHunt(true);
   }
@@ -4100,6 +4176,7 @@ function renderSectionResidents() {
           c.key.startsWith('worker:') ||
           c.key.startsWith('neighbour:') ||
           c.key.startsWith('openblock:') ||
+          c.key.startsWith('landmark:') ||
           c.key.startsWith('civic-section:'),
       ),
     )
@@ -4617,8 +4694,8 @@ function updateRoofToggle() {
   const shown = world3d?.communityView
     ? state.overviewRoofsVisible !== false
     : !!state.roofsVisible;
-  $('roofToggle').textContent = shown ? 'Roof: visible' : 'Roof: cutaway';
   $('roofToggle').setAttribute('aria-pressed', String(shown));
+  $('roofToggle').title = shown ? 'Hide the roofs' : 'Show the roofs';
 }
 $('roofToggle').onclick = () => {
   if (world3d?.communityView) state.overviewRoofsVisible = state.overviewRoofsVisible === false;
@@ -4654,7 +4731,9 @@ function setupCustomWorlds() {
             (w) =>
               '<a class="quest-option" href="' +
               esc(worldUrl(w.id)) +
-              '"><span>🌍</span><div><strong>' +
+              '"><span>' +
+              icon('globe') +
+              '</span><div><strong>' +
               esc(w.name) +
               '</strong><small>' +
               w.objects +
@@ -4755,10 +4834,10 @@ function showLocation() {
       override = world3d?.model.areaOverrides?.[base[0]] || location?.areaOverrides?.[base[0]];
     areas[i] = [base[0], ...(override || base.slice(1))];
   }
-  $('regionHeading').textContent = location ? location.title : 'Make yourself at home.';
+  $('regionHeading').textContent = location ? location.title : 'Willowbrook home';
   $('regionSubtitle').textContent = location
     ? location.city + ', ' + location.country + ' · ' + location.architecture
-    : 'Your original Willowbrook home · saved progress preserved';
+    : 'The original home, with your saved progress';
   for (const [id, key] of [
     ['resident', 'Maya'],
     ['alexNpc', 'Alex'],
@@ -4870,7 +4949,7 @@ function projectWorldLabels(engine) {
       : view === 'detail' || nearestArea().distance <= INSTALL_RADIUS
         ? 'Press E to install devices here'
         : view === 'landscape'
-          ? 'Mountains · river valley · lake · wildlife'
+          ? landscapeTip()
           : 'Drag to orbit · scroll to zoom';
     // Runs every frame: only touch the DOM when the tip actually changes.
     if ($('worldTip').textContent !== tip) $('worldTip').textContent = tip;
@@ -4916,9 +4995,16 @@ function projectWorldLabels(engine) {
   }
   // Labels are collected first, then declutterLabels decides which name tags fit on screen.
   const labels = [];
-  const place = (el, p, priority, maxDisplacement) => {
+  const place = (el, p, priority, { maxDisplacement, nudge, keepInView, quiet } = {}) => {
     if (!el) return;
     const v = engine.project(p);
+    // Ahead but out of the picture: named at the edge nearest to it, so it can still be chosen.
+    if (keepInView && v.ahead) {
+      v.visible = true;
+      const half = el.offsetWidth / 2 + 8;
+      v.x = Math.max(half, Math.min(engine.width - half, v.x));
+      v.y = Math.max(el.offsetHeight + 8, Math.min(engine.height - 8, v.y));
+    }
     el.style.left = v.x + 'px';
     el.style.top = v.y + 'px';
     if (priority === undefined) el.style.visibility = v.visible ? 'visible' : 'hidden';
@@ -4931,6 +5017,8 @@ function projectWorldLabels(engine) {
         priority,
         maxDisplacement: maxDisplacement ?? (priority === 3 ? 64 : undefined),
         movable: el.id === 'player' && !!engine.indoorArea,
+        nudge,
+        quiet,
         // Community building (and crossing) buttons stay reachable by keyboard even when there
         // is no room to show them.
         essential: !!el.classList?.contains('community-building-target'),
@@ -4942,9 +5030,15 @@ function projectWorldLabels(engine) {
     p[1] = 1.65 + (engine.model.floorHeight?.(p[0], p[2]) || 0);
     // Civic sections have their own buttons inside the building. In the overview, home rooms
     // stay at low priority so label decluttering, not a hard hide, keeps the town readable.
-    if (a[3]?.civicSection || (engine.communityView && a[3]?.communityType))
+    if (a[3]?.civicSection || (engine.communityView && a[3]?.communityType) || a[3]?.landmark)
       el.style.visibility = 'hidden';
-    else place(el, p, engine.communityView ? 2 : 0);
+    else
+      // Close up every room is named; from further off, the quest's and the one pointed at.
+      place(el, p, !engine.communityView ? 0 : a[0] === mission().area ? 1.2 : 2, {
+        maxDisplacement: engine.communityView ? 48 : undefined,
+        nudge: engine.communityView ? undefined : 40,
+        quiet: ['world', 'landscape'].includes(view) && a[0] !== mission().area ? 'pointed' : false,
+      });
   }
   const targets = world3d?.deviceObjects || [];
   if ($('deviceWorldTargets').dataset.signature !== targets.map((r) => r.device.id).join(',')) {
@@ -4986,6 +5080,7 @@ function projectWorldLabels(engine) {
     // household member only while visiting the technician.
     if (
       engine.communityView ||
+      (actor.id === 'landmark:keeper' && !engine.atLandmark) ||
       (isHousehold(actor.id) && !actor.present && activeConversation?.key !== actor.id)
     ) {
       if (residentEl) residentEl.style.visibility = 'hidden';
@@ -5037,14 +5132,16 @@ function projectWorldLabels(engine) {
       );
     }
   const communityTargets = $('communityWorldTargets');
-  communityTargets.hidden = !engine.communityView;
-  if (engine.communityView) {
+  // The landmark is named in the town's overview, and alone in the view out to it.
+  const { landmark } = engine.model;
+  communityTargets.hidden = !(engine.communityView || engine.landscapeView);
+  if (!communityTargets.hidden) {
     const sim = engine.model.community.sim;
     if (communityTargets.communitySimulation !== sim) {
       communityTargets.communitySimulation = sim;
       communityTargets.dataset.region = state.activeLocation;
       communityTargets.innerHTML =
-        sim.map.buildings
+        [...sim.map.buildings, ...(landmark ? [landmark] : [])]
           .map(
             (b) =>
               `<button class="world-device-target community-building-target" data-community-building="${esc(b.type)}" title="${esc(b.name)}">${esc(b.type === 'park' || b.type === 'playground2' ? b.district : b.name)}</button>`,
@@ -5069,16 +5166,32 @@ function projectWorldLabels(engine) {
         };
       });
     }
+    if (landmark)
+      place(
+        communityTargets.querySelector('[data-community-building="landmark"]'),
+        landmark.sign,
+        1.4,
+        { keepInView: true },
+      );
+  }
+  if (engine.landscapeView)
+    for (const button of communityTargets.children)
+      if (button.dataset.communityBuilding !== 'landmark') button.style.visibility = 'hidden';
+  if (engine.communityView) {
+    const sim = engine.model.community.sim;
     const signal = communityTargets.querySelector('[data-community-signal]');
-    signal.textContent = `${sim.signals.phase} · ${Math.ceil(sim.signals.remaining)}s`;
+    signal.textContent = `${SIGNAL_NAMES[sim.signals.phase]} · ${Math.ceil(sim.signals.remaining)} s`;
     place(signal, [engine.model.community.origin.x, 4, engine.model.community.origin.z], 6);
     place(
       communityTargets.querySelector('[data-community-crossing]'),
       [engine.model.community.origin.x, 1, engine.model.community.origin.z + 8],
       5,
+      { quiet: true },
     );
+    const questBuilding = nativeAreas().find((a) => a[0] === mission().area)?.[3]?.communityType;
     communityTargets.querySelectorAll('[data-community-building]').forEach((button) => {
       const b = sim.map.buildings.find((b) => b.type === button.dataset.communityBuilding);
+      if (!b) return;
       // Placed before resident tags (2) so the buttons get first choice of the free space.
       place(
         button,
@@ -5088,11 +5201,15 @@ function projectWorldLabels(engine) {
           engine.model.community.origin.z + b.z + (b.residential ? b.d / 2 + 3 : 0),
         ],
         1.5,
-        b.residential ? 96 : undefined,
+        { maxDisplacement: b.residential ? 96 : undefined, quiet: b.type !== questBuilding },
       );
     });
   }
   const { rect, blocked } = worldControlBoxes(engine);
+  nameNearLabels(labels, {
+    from: labels.find((l) => l.el === $('player')),
+    pointer: worldPointer,
+  });
   declutterLabels(labels, {
     bounds: rect ? { left: 4, top: 4, right: engine.width - 4, bottom: engine.height - 4 } : null,
     blocked,
@@ -5101,6 +5218,21 @@ function projectWorldLabels(engine) {
 // Where the camera controls cover the 3D view. Measuring forces a page layout, so this runs only
 // when the view's size, the layout or the view mode changes, not on every frame.
 let controlBoxes = null;
+const SIGNAL_NAMES = {
+  EW: 'East–west goes',
+  NS: 'North–south goes',
+  AMBER: 'Amber',
+  RED: 'All red',
+  WALK: 'Walk',
+  CLEAR: 'Crossing clears',
+};
+// Where the pointer is over the world, for naming the place under it.
+let worldPointer = null;
+$('world').addEventListener?.('pointermove', (e) => {
+  const box = $('world').getBoundingClientRect();
+  worldPointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+});
+$('world').addEventListener?.('pointerleave', () => (worldPointer = null));
 function worldControlBoxes(engine) {
   const key = [engine.width, engine.height, state.layout, view].join();
   if (controlBoxes?.key === key) return controlBoxes;
@@ -5220,11 +5352,11 @@ if (
   !/[?&]renderer=webgl(&|$)/.test(globalThis.location?.search || '') &&
   globalThis.IOTQUEST_RENDERER !== 'webgl'
 )
-  import('./world-renderer-three.js').then(
-    ({ ThreeWorldRenderer }) =>
+  import('./world/world-renderer-detailed.js').then(
+    ({ DetailedWorldRenderer }) =>
       startWorld((canvas) => {
         try {
-          return new ThreeWorldRenderer(canvas);
+          return new DetailedWorldRenderer(canvas, { detailed: state.detailedGraphics !== false });
         } catch (e) {
           console.warn('three.js renderer unavailable, using WebGL:', e.message);
           return null;

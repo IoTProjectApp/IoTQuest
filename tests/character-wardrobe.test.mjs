@@ -15,10 +15,10 @@ import {
   plan,
   baseOf,
   changes,
-} from '../public/character-wardrobe.js';
-import { Wardrobe, fillGeometry, measureJoints } from '../public/three-wardrobe.js';
-import { settingsFor } from '../public/character-settings.js';
-import { ThreeCharacters } from '../public/three-characters.js';
+} from '../public/people/character-wardrobe.js';
+import { Wardrobe, fillGeometry, measureJoints } from '../public/people/three-wardrobe.js';
+import { settingsFor } from '../public/people/character-settings.js';
+import { ThreeCharacters, simpleMaterial } from '../public/people/three-characters.js';
 import { CharacterSession } from '../editor/workspaces/character-editor/session.js';
 import { wardrobeSection } from '../editor/workspaces/character-editor/wardrobe-panel.js';
 
@@ -183,8 +183,30 @@ test('people wait for the models they borrow from, and one that fails lends noth
   assert.deepEqual(characters.donors({ top: 'Josh', bottom: 'Kate' }, false), { Josh: scene });
 });
 
+test('without a graphics card people keep their colours and dyes, in plain shading', () => {
+  const dye = () => {},
+    cloth = new THREE.MeshStandardMaterial({ color: '#336699', map: new THREE.Texture() });
+  cloth.onBeforeCompile = dye;
+  cloth.customProgramCacheKey = () => 'outfit';
+  const simple = simpleMaterial(cloth);
+  assert.equal(simple.isMeshLambertMaterial, true);
+  assert.equal(simple.color.getHexString(), '336699');
+  assert.equal(simple.map, cloth.map);
+  assert.equal(simple.onBeforeCompile, dye);
+  assert.equal(simple.customProgramCacheKey(), 'outfit');
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(undefined, cloth), new THREE.Mesh(undefined, [cloth]));
+  new ThreeCharacters(new THREE.Group(), { lowDetail: true }).simplify(root);
+  const [one, several] = root.children.map((m) => m.material);
+  assert.equal(one.isMeshLambertMaterial, true);
+  assert.equal(several[0], one, 'a material shared by several pieces stays shared');
+});
+
 test('the judo class keep their gi; the editor offers the wardrobe and undoes it', async () => {
-  const judo = await readFile(new URL('../public/judo-characters.js', import.meta.url), 'utf8');
+  const judo = await readFile(
+    new URL('../public/people/judo-characters.js', import.meta.url),
+    'utf8',
+  );
   assert.match(judo, /dressed\(JUDO_GI, withoutWardrobe\(/);
   const look = { model: 'Kate', outfit: {} };
   assert.match(wardrobeSection({}, look), /Their own \(shirt\)/);

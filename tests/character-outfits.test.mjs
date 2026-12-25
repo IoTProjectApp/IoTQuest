@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { outfitFor, TECHNICIAN_OUTFIT, JUDO_GI } from '../public/character-outfits.js';
+import {
+  outfitFor,
+  technicianLook,
+  TECHNICIAN_LOOKS,
+  JUDO_GI,
+} from '../public/people/character-outfits.js';
 
 const COLOUR = /^#[0-9a-f]{6}$/;
 
@@ -20,8 +25,13 @@ test('neighbours who share a model do not all wear the same clothes', () => {
 });
 
 test('work wear goes with the job', () => {
-  assert.equal(TECHNICIAN_OUTFIT.hat.kind, 'hardhat');
-  assert.ok(TECHNICIAN_OUTFIT.vest.text);
+  // The technicians carry their tools, whichever of them is chosen.
+  for (const chosen of TECHNICIAN_LOOKS) {
+    const { outfit } = technicianLook(chosen);
+    assert.match(outfit.top, COLOUR);
+    assert.match(outfit.pack.color, COLOUR);
+    assert.match(outfit.toolbelt.color, COLOUR);
+  }
   const factory = outfitFor('worker:factory-floor:4');
   assert.equal(factory.hat.kind, 'hardhat');
   assert.match(factory.vest.color, COLOUR);

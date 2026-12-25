@@ -5036,7 +5036,7 @@ function projectWorldLabels(engine) {
       // Close up every room is named; from further off, the quest's and the one pointed at.
       place(el, p, !engine.communityView ? 0 : a[0] === mission().area ? 1.2 : 2, {
         maxDisplacement: engine.communityView ? 48 : undefined,
-        nudge: engine.communityView ? undefined : 28,
+        nudge: engine.communityView ? undefined : 40,
         quiet: ['world', 'landscape'].includes(view) && a[0] !== mission().area ? 'pointed' : false,
       });
   }

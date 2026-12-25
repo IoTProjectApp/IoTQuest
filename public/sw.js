@@ -39,6 +39,13 @@ self.addEventListener('install', (event) => {
     (async () => {
       const cache = await caches.open(CACHE);
       await cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' })));
+      // Cloudflare answers teacher.html with a redirect to /teacher, and browsers refuse to open a
+      // page from a stored redirect: keep what it led to as a plain answer.
+      for (const request of await cache.keys()) {
+        const { redirected, body, status, statusText, headers } = await cache.match(request);
+        if (redirected)
+          await cache.put(request, new Response(body, { status, statusText, headers }));
+      }
       await cache.put(MARKER, new Response('2'));
       if (await legacyCopies()) self.skipWaiting();
     })(),

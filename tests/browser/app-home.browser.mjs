@@ -164,6 +164,22 @@ test('every on-screen room button can be clicked in the World view', async () =>
       ),
   );
   assert.deepEqual(blocked, []);
+  // In the view of the whole town the home's rooms are dots; every one can be found, and pointing
+  // at it names that room.
+  const home = ['Bedroom', 'Bathroom', 'Kitchen', 'Utility room', 'Living room', 'Garage'];
+  for (const name of [...home, 'Greenhouse', 'Water tank', 'Plant beds', 'Entrance']) {
+    const room = page.locator(`[data-area="${name}"]`);
+    assert.equal(await room.isVisible(), true, name + ' is shown');
+    await room.hover();
+    await page.waitForFunction(
+      (name) => {
+        const el = document.querySelector(`[data-area="${name}"]`);
+        return el.matches(':hover') && !el.classList.contains('is-dot');
+      },
+      name,
+      { timeout: 10000 },
+    );
+  }
   await page.locator('[data-area="Living room"]').click();
   // Arriving brings whoever asked for the room's next request (Sam or Jordan) over to chat; after
   // it, E installs here.
@@ -279,7 +295,7 @@ test('the built game installs for offline use and still opens with no network', 
     assert.match(await page.textContent('#missionTitle'), /\S/);
     // Each page keeps its own cached copy: the teacher page is not served the game, or vice versa.
     await page.goto(url + '/teacher.html');
-    assert.match(await page.title(), /Class Progress/);
+    assert.match(await page.title(), /Class progress/);
     await page.goto(url + '/');
     assert.match(await page.title(), /IoT Quest: Connected World/);
   } finally {
@@ -473,6 +489,57 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
   }
 });
 
+// Cloudflare serves teacher.html as /teacher, with a redirect. The offline copy must still open
+// every page once the game has been visited.
+test('the other pages open after the game on a host that redirects .html addresses', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { join, extname } = await import('node:path');
+  const http = await import('node:http');
+  execFileSync(process.execPath, ['scripts/build.mjs']);
+  const server = http.createServer(async (req, res) => {
+    const { pathname, search } = new URL(req.url, 'http://x');
+    if (pathname.endsWith('.html')) {
+      const location = pathname.replace(/(index)?\.html$/, '') || '/';
+      return res.writeHead(308, { Location: location + search }).end();
+    }
+    const path =
+      pathname === '/' ? '/index.html' : extname(pathname) ? pathname : pathname + '.html';
+    try {
+      const body = await readFile(join('dist/client', path));
+      res.writeHead(200, {
+        'Content-Type':
+          { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css' }[extname(path)] ||
+          'application/octet-stream',
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+    await page.goto(url);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    for (const [path, title] of [
+      ['teacher.html', /Class progress/],
+      ['world.html', /Custom world/],
+      ['', /IoT Quest: Connected World/],
+    ]) {
+      const response = await page.goto(url + path);
+      assert.equal(response.fromServiceWorker(), true, path + ' comes from the offline copy');
+      assert.match(await page.title(), title);
+    }
+  } finally {
+    await context.close();
+    server.close();
+  }
+});
+
 // Browsers that still run the offline code from before the update scheme (it mixed deploys and
 // has no reload bar) are taken over at once, even with another tab open.
 test('pages on the earlier offline code move to a new deploy on their next visit', async () => {
@@ -602,7 +669,7 @@ test('the test copy at /dev/ runs beside the main site without touching it', asy
     assert.equal(manifests.dev.id, './?channel=dev');
     assert.equal(manifests.dev.theme_color, '#b45309');
     assert.equal(manifests.main.id, undefined, "the main site's manifest is unchanged");
-    assert.equal(manifests.main.theme_color, '#5260df');
+    assert.equal(manifests.main.theme_color, '#f28c28');
     assert.equal(await page.getAttribute('meta[name=theme-color]', 'content'), '#b45309');
     assert.equal(
       await page.evaluate(() => getComputedStyle(document.body, '::after').content),

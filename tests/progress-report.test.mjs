@@ -167,10 +167,13 @@ test('the class grid keeps each student’s newest report and summarises each qu
 });
 
 test('cells say what they mean in words, not colour alone', () => {
-  assert.deepEqual(cellSummary(undefined), { kind: 'none', icon: '–', text: 'Not started' });
+  assert.deepEqual(cellSummary(undefined), { kind: 'none', icon: 'minus', text: 'Not started' });
   assert.equal(cellSummary({ status: 'passed', attempts: 1, hints: 0 }).effort, '1 test · 0 hints');
   const stuck = cellSummary({ status: 'started', attempts: 4, hints: 0, stuck: 'Write loop()' });
-  assert.deepEqual([stuck.kind, stuck.icon, stuck.text], ['help', '!', 'At: Write loop()']);
+  assert.deepEqual(
+    [stuck.kind, stuck.icon, stuck.text],
+    ['help', 'triangle-alert', 'At: Write loop()'],
+  );
   assert.equal(cellSummary({ status: 'started', attempts: 1, hints: 1 }).kind, 'started');
 });
 
@@ -209,7 +212,10 @@ test('understanding results reach the report, the grid and the CSV', () => {
   assert.ok(needsReview(q));
   assert.equal(report.quests[1].understandTotal, 0, 'not passed: no questions yet');
   const cell = cellSummary(q);
-  assert.deepEqual([cell.kind, cell.icon, cell.text], ['review', '?', 'Passed · review']);
+  assert.deepEqual(
+    [cell.kind, cell.icon, cell.text],
+    ['review', 'circle-question-mark', 'Passed · review'],
+  );
   assert.match(cell.effort, /1\/3 understood/);
   assert.equal(classGrid([report], 'legacy|original').quests[0].reviewing, 1);
   const csv = progressCSV([report]);

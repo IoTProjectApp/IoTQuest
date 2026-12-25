@@ -2,6 +2,12 @@
 // Label sizes only change with their text, so each element is measured once per text. A label
 // measured while hidden (0×0, e.g. the game started in the Code layout) is measured again.
 const labelSizes = new WeakMap();
+// Where each label was last drawn: its place in the view (x, y) and how far it was moved from it.
+const lastDrawn = new WeakMap();
+const lastMove = (label) => {
+  const last = lastDrawn.get(label.el);
+  return last ? [last.dx, last.dy] : [0, 0];
+};
 const DOT = 12;
 const isDot = (el) => el.classList.contains('is-dot');
 function labelBox({ el, x, y }, dx = 0, dy = 0) {
@@ -24,13 +30,13 @@ function labelBox({ el, x, y }, dx = 0, dy = 0) {
 const overlaps = (a, b) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 // Where a crowded label may move, nearest first: up, then down, then out to either side.
-function* offsets(w, h) {
+function* offsets(w, h, columns = 2) {
   yield [0, 0];
   for (let k = 1; k <= 12; k++) {
     yield [0, (-k * h) / 2];
     yield [0, (k * h) / 2];
   }
-  for (let k = 1; k <= 2; k++)
+  for (let k = 1; k <= columns; k++)
     for (const side of [-1, 1]) {
       const dx = side * k * (w + 6);
       yield [dx, 0];
@@ -46,7 +52,11 @@ function* offsets(w, h) {
 // until the technician (`from`) or the pointer is near it, or the keyboard is on it. One marked
 // 'pointed' waits for the pointer or the keyboard: a home's rooms are all near the technician.
 export function nameNearLabels(labels, { from, pointer, count = 4, reach = 64 } = {}) {
-  const away = (point) => (label) => Math.hypot(label.x - point.x, label.y - point.y),
+  const away = (point) => (label) => {
+      // The pointer finds a label where it is drawn, not where it belongs.
+      const [dx, dy] = point === pointer ? lastMove(label) : [0, 0];
+      return Math.hypot(label.x + dx - point.x, label.y + dy - point.y);
+    },
     nearest = (point) => {
       const distance = away(point);
       return labels.filter((l) => l.quiet && l.visible).sort((a, b) => distance(a) - distance(b));
@@ -64,11 +74,14 @@ export function nameNearLabels(labels, { from, pointer, count = 4, reach = 64 } 
     // Named under the pointer, so it must not slide away from the click.
     pointed.pinned = true;
     pointed.priority = 0;
+    pointed.spot = lastMove(pointed);
+    pointed.maxDisplacement = undefined;
   }
   for (const label of labels) {
     const dot = !!label.quiet && !named.has(label) && !isFocused(label.el);
     label.el.classList.toggle('is-dot', dot);
-    if (dot) label.maxDisplacement = 36;
+    // A home's rooms share one small spot in the town, so their dots spread out around it.
+    if (dot) label.maxDisplacement = label.quiet === 'pointed' ? 96 : 36;
   }
 }
 // Room markers and "You" are placed first and stay put; one with a `nudge` steps up to that many
@@ -86,7 +99,12 @@ export function declutterLabels(labels, { bounds, blocked = [] } = {}) {
     if (label.visible) {
       const { w, h } = labelBox(label);
       const moves = label.priority > 1 || label.movable || label.nudge,
-        spots = moves ? [...offsets(w, h)] : [[0, 0]];
+        spots = moves ? [...offsets(w, h, isDot(label.el) ? 5 : 2)] : [label.spot ?? [0, 0]];
+      // While the view is still, a dot stays where it is, so pointing at one does not shuffle the
+      // others from under the pointer.
+      const last = isDot(label.el) && lastDrawn.get(label.el);
+      if (last && Math.hypot(last.x - label.x, last.y - label.y) < 1)
+        spots.unshift(lastMove(label));
       if (label.nudge) spots.push([0, 0]);
       for (const [i, spot] of spots.entries()) {
         [dx, dy] = spot;
@@ -117,6 +135,8 @@ export function declutterLabels(labels, { bounds, blocked = [] } = {}) {
       if (focused) box = labelBox(label, dx, dy);
     }
     if (box) shown.push(box);
+    if (box) lastDrawn.set(label.el, { x: label.x, y: label.y, dx, dy });
+    else lastDrawn.delete(label.el);
     const style = label.el.style,
       visibility = box || standby ? 'visible' : 'hidden';
     if (style.visibility !== visibility) style.visibility = visibility;

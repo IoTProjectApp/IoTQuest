@@ -76,6 +76,7 @@ export class ThreeCharacters {
     this.wardrobe = new Wardrobe({ shadows });
     this.physics = new BodyPhysics(this);
     this.clips = null;
+    this.simple = new Map();
   }
   // The animations, shared by everyone, load with the first person seen.
   loadClips() {
@@ -207,8 +208,24 @@ export class ThreeCharacters {
       person.carry = box;
       person.carryColour = state.carry;
     }
+    if (this.lowDetail) this.simplify(root);
     this.parent.add(root, person.shadow);
     return person;
+  }
+  // On software WebGL: the same colours, textures and dyes with plain matt shading. The full shading
+  // is worked out by the processor there, and preparing it when people first come into view held
+  // the page up for seconds.
+  simplify(root) {
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const swap = (m) => {
+        if (!m.isMeshStandardMaterial) return m;
+        let simple = this.simple.get(m);
+        if (!simple) this.simple.set(m, (simple = simpleMaterial(m)));
+        return simple;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    });
   }
   // Draws this frame's people seen from eye (model space); returns the stand-in meshes the
   // renderer should leave out.
@@ -398,6 +415,8 @@ export class ThreeCharacters {
     this.shadowMaterial.dispose();
     this.sunShadowGeometry?.dispose();
     this.sunShadowMaterial?.dispose();
+    for (const material of this.simple.values()) material.dispose();
+    this.simple.clear();
     this.outfits.dispose();
     this.wardrobe.dispose();
     this.appearance.dispose();
@@ -411,4 +430,30 @@ export class ThreeCharacters {
         }
       });
   }
+}
+
+// A material's plain counterpart (see simplify): what it looks like, without how it shines.
+export function simpleMaterial(m) {
+  const simple = new THREE.MeshLambertMaterial({
+    color: m.color,
+    map: m.map,
+    alphaMap: m.alphaMap,
+    emissive: m.emissive,
+    emissiveMap: m.emissiveMap,
+    emissiveIntensity: m.emissiveIntensity,
+    side: m.side,
+    transparent: m.transparent,
+    opacity: m.opacity,
+    alphaTest: m.alphaTest,
+    depthWrite: m.depthWrite,
+    vertexColors: m.vertexColors,
+    visible: m.visible,
+    // Both sides of a hair card in one go.
+    forceSinglePass: true,
+  });
+  // Dyed clothes, skin tones and beards are painted on by changing the shader (three-outfits.js,
+  // three-appearance.js), which works the same way in this one.
+  simple.onBeforeCompile = m.onBeforeCompile;
+  simple.customProgramCacheKey = m.customProgramCacheKey;
+  return simple;
 }

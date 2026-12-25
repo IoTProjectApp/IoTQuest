@@ -1501,6 +1501,48 @@ test('in a view of the whole town only the names near the technician or the poin
   nameNearLabels(all, { count: 1, pointer: { x: 4, y: 0 } });
   assert.deepEqual(dots(), [true, true, false, false], 'a room waits for the pointer');
 });
+test('a building with no room for its name stays on the map as a dot that can be clicked', () => {
+  const h = harness();
+  const element = (width) => {
+    const classes = new Set(['world-device-target', 'community-building-target']);
+    return {
+      offsetWidth: width,
+      offsetHeight: 24,
+      style: {},
+      classList: {
+        contains: (c) => classes.has(c),
+        add: (c) => classes.add(c),
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+      },
+    };
+  };
+  // Named, because the technician is near it, in a gap only a dot fits.
+  const label = (quiet) => ({
+    el: element(97),
+    x: 100,
+    y: 100,
+    visible: true,
+    priority: 1.5,
+    maxDisplacement: 96,
+    essential: true,
+    quiet,
+  });
+  const blocked = [
+    { left: -400, right: 80, top: -400, bottom: 400 },
+    { left: 120, right: 600, top: -400, bottom: 400 },
+  ];
+  const house = label(true);
+  h.api.declutterLabels([house], { blocked });
+  assert.equal(house.el.classList.contains('is-dot'), true);
+  assert.equal(house.el.style.visibility, 'visible');
+  assert.notEqual(house.el.style.opacity, '0');
+  assert.notEqual(house.el.style.pointerEvents, 'none');
+  // The quest's own building is always named, or waits out of sight for the keyboard.
+  const quest = label(false);
+  h.api.declutterLabels([quest], { blocked });
+  assert.equal(quest.el.classList.contains('is-dot'), false);
+  assert.equal(quest.el.style.pointerEvents, 'none');
+});
 test('several device labels at one installation point fan out and all stay visible', () => {
   const h = harness();
   const el = () => ({

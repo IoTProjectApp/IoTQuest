@@ -269,9 +269,12 @@ test('school classrooms and police office, parking and jail open as separate sec
 test('the technician walks while a key is held, slides to a stop and can jump', async () => {
   for (const reducedMotion of ['no-preference', 'reduce']) {
     const { page, errors } = await openHome({ reducedMotion });
-    // Where they are on the mini map: their marker in the world moves with the camera too.
+    // Where they are on the mini map: their marker in the world moves with the camera too. Read a
+    // few drawn frames later: on CI a frame can take over a second, and two readings with none
+    // between them look like standing still.
     const place = () =>
-        page.evaluate(() => {
+        page.evaluate(async () => {
+          for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
           const { left, top } = document.getElementById('miniPlayer').style;
           return [parseFloat(left), parseFloat(top)];
         }),

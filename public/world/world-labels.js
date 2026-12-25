@@ -48,6 +48,7 @@ function* offsets(w, h, columns = 2) {
       }
     }
 }
+const dotReach = (label) => (label.quiet === 'pointed' ? 96 : 36);
 // In a view of the whole town a name on everything hides the town. A label marked `quiet` is a dot
 // until the technician (`from`) or the pointer is near it, or the keyboard is on it. One marked
 // 'pointed' waits for the pointer or the keyboard: a home's rooms are all near the technician.
@@ -81,8 +82,37 @@ export function nameNearLabels(labels, { from, pointer, count = 4, reach = 64 } 
     const dot = !!label.quiet && !named.has(label) && !isFocused(label.el);
     label.el.classList.toggle('is-dot', dot);
     // A home's rooms share one small spot in the town, so their dots spread out around it.
-    if (dot) label.maxDisplacement = label.quiet === 'pointed' ? 96 : 36;
+    if (dot) label.maxDisplacement = dotReach(label);
   }
+}
+// The nearest place for a label that is on screen and clear of what is already shown, or null.
+function clearSpot(label, { bounds, blocked, shown }) {
+  const { w, h } = labelBox(label),
+    moves = label.priority > 1 || label.movable || label.nudge,
+    spots = moves ? [...offsets(w, h, isDot(label.el) ? 5 : 2)] : [label.spot ?? [0, 0]];
+  // While the view is still, a dot stays where it is, so pointing at one does not shuffle the
+  // others from under the pointer.
+  const last = isDot(label.el) && lastDrawn.get(label.el);
+  if (last && Math.hypot(last.x - label.x, last.y - label.y) < 1) spots.unshift(lastMove(label));
+  if (label.nudge) spots.push([0, 0]);
+  for (const [i, [dx, dy]] of spots.entries()) {
+    if (Math.hypot(dx, dy) > (label.nudge ?? label.maxDisplacement ?? Infinity)) continue;
+    const mustClear = label.nudge ? i < spots.length - 1 : label.priority > 1,
+      box = labelBox(label, dx, dy),
+      fits =
+        !bounds ||
+        (box.left >= bounds.left &&
+          box.right <= bounds.right &&
+          box.top >= bounds.top &&
+          box.bottom <= bounds.bottom);
+    if (
+      fits &&
+      !blocked.some((o) => overlaps(box, o)) &&
+      (!mustClear || !shown.some((o) => overlaps(box, o)))
+    )
+      return { box, dx, dy };
+  }
+  return null;
 }
 // Room markers and "You" are placed first and stay put; one with a `nudge` steps up to that many
 // pixels off a marker it would cover, and stays put when that is not enough. Resident tags, then device labels, that
@@ -93,40 +123,14 @@ export function nameNearLabels(labels, { from, pointer, count = 4, reach = 64 } 
 export function declutterLabels(labels, { bounds, blocked = [] } = {}) {
   const shown = [...blocked];
   for (const label of labels.sort((a, b) => a.priority - b.priority)) {
-    let box = null,
-      dx = 0,
-      dy = 0;
-    if (label.visible) {
-      const { w, h } = labelBox(label);
-      const moves = label.priority > 1 || label.movable || label.nudge,
-        spots = moves ? [...offsets(w, h, isDot(label.el) ? 5 : 2)] : [label.spot ?? [0, 0]];
-      // While the view is still, a dot stays where it is, so pointing at one does not shuffle the
-      // others from under the pointer.
-      const last = isDot(label.el) && lastDrawn.get(label.el);
-      if (last && Math.hypot(last.x - label.x, last.y - label.y) < 1)
-        spots.unshift(lastMove(label));
-      if (label.nudge) spots.push([0, 0]);
-      for (const [i, spot] of spots.entries()) {
-        [dx, dy] = spot;
-        if (Math.hypot(dx, dy) > (label.nudge ?? label.maxDisplacement ?? Infinity)) continue;
-        const mustClear = label.nudge ? i < spots.length - 1 : label.priority > 1;
-        const candidate = labelBox(label, dx, dy);
-        const fits =
-          !bounds ||
-          (candidate.left >= bounds.left &&
-            candidate.right <= bounds.right &&
-            candidate.top >= bounds.top &&
-            candidate.bottom <= bounds.bottom);
-        if (
-          fits &&
-          !blocked.some((o) => overlaps(candidate, o)) &&
-          (!mustClear || !shown.some((o) => overlaps(candidate, o)))
-        ) {
-          box = candidate;
-          break;
-        }
-      }
+    let spot = label.visible && clearSpot(label, { bounds, blocked, shown });
+    // A name with no room for it is still a dot, so the place can be pointed at and chosen.
+    if (!spot && label.visible && label.quiet && !isDot(label.el) && !isFocused(label.el)) {
+      label.el.classList.add('is-dot');
+      label.maxDisplacement = dotReach(label);
+      spot = clearSpot(label, { bounds, blocked, shown });
     }
+    let { box, dx, dy } = spot || { box: null, dx: 0, dy: 0 };
     let standby = false;
     if (!box && label.essential) {
       const focused = isFocused(label.el) || label.pinned;

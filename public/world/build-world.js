@@ -2,6 +2,7 @@ import { locationById } from '../game/locations.js';
 import { addOwnPeople } from '../people/people-settings.js';
 import { addCommunityWorld } from './community-world.js';
 import { closeHouse } from './house-front.js';
+import { addIotSites } from './iot-sites.js';
 import { createRegionalModel } from './regions.js';
 import { setTreesBack, settleFurniture } from './settle-furniture.js';
 import { applyWorldLayout } from './world-layout.js';
@@ -17,5 +18,7 @@ export function buildWorldModel(id) {
   setTreesBack(model);
   settleFurniture(model);
   closeHouse(model);
+  // The outdoor work areas take the ground that everything else has left free.
+  addIotSites(model);
   return addOwnPeople(model, id || 'legacy');
 }

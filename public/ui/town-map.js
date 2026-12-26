@@ -43,9 +43,17 @@ export function townMap(model) {
   return (
     `<svg width="${n(w * MAP_SCALE)}" height="${n(h * MAP_SCALE)}" viewBox="${n(x)} ${n(z)} ${n(w)} ${n(h)}" aria-hidden="true">` +
     parts.join('') +
-    '</svg>'
+    '<g class="mini-work"></g></svg>'
   );
 }
+// The work areas on that drawing: [{ x, z, progress }].
+export const workMarks = (sites) =>
+  sites
+    .map(
+      ({ x, z, progress }) =>
+        `<circle class="mini-site ${progress}" cx="${x.toFixed(1)}" cy="${z.toFixed(1)}" r="4"/>`,
+    )
+    .join('');
 
 // How far the drawing is slid for a point of the world to lie at its box's top left corner, in pixels.
 export function mapOffset(model, x, z) {

@@ -5,6 +5,15 @@ import { prepareWorldMaterials, worldSunlight } from './world-materials.js';
 import { WebGLWorldRenderer, color } from './world-renderer-webgl.js';
 import { updateCommunityWorld, STREET_LIGHT_LEVEL } from './community-world.js';
 import { landmarkLevels, updateLandmarkCourt } from './landmark-court.js';
+import {
+  addOwnSpot,
+  clearView,
+  removeOwnSpot,
+  siteLamps,
+  spotRoom,
+  updateIotSites,
+} from './iot-sites.js';
+import { siteNamed } from './iot-site-list.js';
 import { COURT } from './landmark-places.js';
 import { updateLandscape } from './landscape.js';
 import { drivewayHeight } from './home-driveway.js';
@@ -144,6 +153,8 @@ export class World3D {
     this.overview = true;
     this.deviceObjects = [];
     this.deviceSignature = '';
+    // Work standing at other places in the town, by the place's name (syncPlaced).
+    this.placed = new Map();
     this.fanAngle = 0;
     this.results = new LivingResults();
     this.walkPhase = 0;
@@ -437,7 +448,8 @@ export class World3D {
                 police: 24,
                 fire: 24,
                 landmark: LANDMARK_VIEW.distance,
-              }[focus?.[3]?.communityType] || 11
+              }[focus?.[3]?.communityType] ||
+              (focus?.[3]?.ownSpot ? 7 : focus?.[3]?.site ? 9.5 : 11)
             : 25) /
         (view === 'landscape'
           ? Math.max(0.6, zoom)
@@ -448,6 +460,13 @@ export class World3D {
       5,
       view === 'landscape' ? (this.model.farm ? 110 : 90) : 55,
     );
+    // A work area is seen from its front, wherever it faces.
+    if (view === 'detail' && focus?.[3]?.site) {
+      const { facing } = focus[3];
+      this.pitch = 0.5;
+      this.target[1] = this.ground.height(this.target[0], this.target[2]) + 1.05;
+      this.yaw = facing + clearView(this.ground, this.target, facing, this.distance, this.pitch);
+    }
     if (view === 'landscape' && this.realm && !focus) this.viewRealm(zoom);
     // The building fills the view beyond the technician; after that the player turns the camera.
     if (this.atLandmark === 'arriving') {
@@ -605,6 +624,7 @@ export class World3D {
     this.streetLightPools = null;
     this.deviceSignature = '';
     this.deviceObjects = [];
+    this.placed.clear();
     this.lastPlayer = null;
   }
   showCommunity() {
@@ -706,6 +726,29 @@ export class World3D {
       )?.name ||
       null
     );
+  }
+  // Whether anybody, the technician too, is about at a place in the town.
+  someoneAt(name, reach = 4.5) {
+    const { community } = this.model,
+      area = community.areas.find((a) => a[0] === name);
+    if (!area) return false;
+    const [x, , z] = toWorld({ x: area[1], y: area[2] }),
+      { sim, origin } = community,
+      near = (p) => !!p && Math.hypot(p.x + origin.x - x, p.z + origin.z - z) < reach;
+    return near(sim.technician) || sim.people.some(near);
+  }
+  // Where the technician could put down a work area of their own, or null: out in the town, on
+  // open, level ground.
+  roomForSpot(player) {
+    const [x, , z] = toWorld(player);
+    if (atHome(x, z) || this.placeAt(player)) return null;
+    return spotRoom(this.model, this.ground, x, z);
+  }
+  addSpot(spot) {
+    return addOwnSpot(this.model, spot);
+  }
+  removeSpot(id) {
+    return removeOwnSpot(this.model, id);
   }
   // The town as somewhere to walk about in (walk-ground.js), read again when something solid has
   // been put down or taken away.
@@ -871,7 +914,7 @@ export class World3D {
     this.deviceSignature = signature;
     const { model } = this,
       floorAt = (x, z) => this.ground.height(x, z),
-      kept = model.objects.filter((o) => !o.device);
+      kept = model.objects.filter((o) => !o.device || o.placed);
     model.objects.splice(0, model.objects.length, ...kept);
     this.deviceObjects = [];
     this.wiring = null;
@@ -882,26 +925,94 @@ export class World3D {
     )
       this.leaveDevice();
     if (!state.devices.length) return;
-    const { spots, mounts } = this.devicePlaces(state, floorAt);
-    state.devices.forEach((d, i) => {
-      const { x, z } = spots[i],
-        from = model.objects.length,
-        record = buildDevice(model, { device: d, x, z, parts: [] }, mounts[i]);
-      record.meshes = model.objects.slice(from);
-      this.deviceObjects.push(record);
-      if (['pump', 'valve', 'valve2'].includes(d.id)) this.addSpray(record);
-    });
-    const board = state.board || 'ESP32',
-      states = wireStates(state.devices, board);
-    this.deviceObjects.forEach((record, i) => (record.wires = states[i]));
-    this.wiring = buildWiring(model, this.deviceObjects, states, board, mounts.at(-1), floorAt);
+    const places = this.devicePlaces(state, floorAt, this.places);
+    this.places = places;
+    ({ records: this.deviceObjects, wiring: this.wiring } = this.putUp(state, places, floorAt));
+  }
+  // Puts devices up in the world, with their controller and the cables between them.
+  putUp({ devices, board = 'ESP32' }, { spots, mounts }, floorAt) {
+    const { model } = this,
+      states = wireStates(devices, board),
+      records = devices.map((d, i) => {
+        const { x, z } = spots[i],
+          from = model.objects.length,
+          record = buildDevice(model, { device: d, x, z, parts: [] }, mounts[i]);
+        record.meshes = model.objects.slice(from);
+        record.wires = states[i];
+        // What it moves: the home's own things, or those of the place it is at.
+        record.atHome = !model.rooms.some((r) => r[0] === d.area && r[3]?.community);
+        // At a work area the water comes out of what stands there.
+        if (['pump', 'valve', 'valve2'].includes(d.id) && !siteNamed(d.area)) this.addSpray(record);
+        return record;
+      });
+    return {
+      records,
+      wiring: buildWiring(model, records, states, board, mounts.at(-1), floorAt),
+    };
+  }
+  // The work left standing at other places in the town (game/town-work.js), each with a controller
+  // of its own.
+  syncPlaced(state) {
+    const { model } = this,
+      floorAt = (x, z) => this.ground.height(x, z),
+      wanted = new Map((state.placed || []).map((work) => [work.place, work]));
+    for (const [place, work] of wanted)
+      work.signature ??= JSON.stringify([
+        work.board,
+        work.devices.map((d) => [d.id, d.pin, d.power, d.ground, d.resistorConnected]),
+      ]);
+    let gone = false;
+    for (const [place, set] of this.placed) {
+      const work = wanted.get(place);
+      if (work && work.signature === set.signature && set.upgrades === this.upgradeSignature) {
+        set.work = work;
+        continue;
+      }
+      this.placed.delete(place);
+      for (const mesh of set.meshes) mesh.gone = true;
+      gone = true;
+    }
+    if (gone) {
+      const kept = model.objects.filter((o) => !o.gone);
+      model.objects.splice(0, model.objects.length, ...kept);
+    }
+    for (const [place, work] of wanted) {
+      if (this.placed.has(place)) continue;
+      const from = model.objects.length,
+        set = this.putUp(
+          work,
+          this.devicePlaces({ ...work, areas: state.areas }, floorAt, null),
+          floorAt,
+        );
+      set.meshes = model.objects.slice(from);
+      for (const mesh of set.meshes) mesh.placed = place;
+      this.placed.set(place, {
+        ...set,
+        work,
+        signature: work.signature,
+        upgrades: this.upgradeSignature,
+      });
+    }
+  }
+  // The town as all its controllers together see it: the devices of every place, with pins that
+  // are told apart, and what they are doing.
+  townState(state) {
+    const placed = state.placed || [];
+    if (!placed.length) return state;
+    return {
+      ...state,
+      devices: [...state.devices, ...placed.flatMap((work) => work.shared)],
+      outputs: Object.assign({}, state.outputs, ...placed.map((work) => work.sharedOutputs)),
+      running: state.running || placed.some((work) => work.running),
+      communityMission: state.communityMission || placed.some((work) => work.streets),
+    };
   }
   // Where the devices go, and last the controller: a place on the floor for each, and what it hangs
   // on or stands on there. Kept while only the wiring changes, for finding places takes a while.
-  devicePlaces(state, floorAt) {
+  devicePlaces(state, floorAt, last) {
     const { model } = this,
       key = JSON.stringify([this.upgradeSignature, state.devices.map((d) => [d.id, d.area])]);
-    if (this.places?.key === key && this.places.model === model) return this.places;
+    if (last?.key === key && last.model === model) return last;
     // The controller finds its place last, where most of the devices are.
     const count = (area) => state.devices.filter((d) => d.area === area).length,
       controller = {
@@ -925,7 +1036,7 @@ export class World3D {
         model,
         floorAt,
       );
-    return (this.places = { key, model, spots, mounts });
+    return { key, model, spots, mounts };
   }
   // The water a pump or a valve lets out over the beds, as drops.
   addSpray(record) {
@@ -998,7 +1109,8 @@ export class World3D {
     // Rebuilt every frame by whatever animates people (judo-characters.js), when the renderer
     // draws rigged characters; otherwise only the stand-in figures are animated.
     this.model.characters = this.renderer.drawsCharacters ? [] : null;
-    updateCommunityWorld(this.model, state, simDelta);
+    const town = this.townState(state);
+    updateCommunityWorld(this.model, town, simDelta);
     if (state.paused) dt = 0;
     const realDt = Math.min(0.1, Math.max(0, dt || 0));
     if (!state.paused && !state.reduced) this.visualClock += realDt;
@@ -1008,6 +1120,7 @@ export class World3D {
         : this.visualClock * (state.speed || 1);
     this.syncUpgrades(state);
     this.syncDevices(state);
+    this.syncPlaced(state);
     const { env, outputs, player, reduced, color: toolColor, appearance } = state;
     // Bodies have weight only while time runs, and not with reduced motion.
     const alive = realDt > 0 && !reduced;
@@ -1034,8 +1147,8 @@ export class World3D {
     }
     this.who = who;
     // Drivers see them on the road (community-sim.js), the next time the traffic moves on.
-    const town = this.model.community;
-    town.sim.technician = { x: p[0] - town.origin.x, z: p[2] - town.origin.z };
+    const { sim: streets, origin: middle } = this.model.community;
+    streets.technician = { x: p[0] - middle.x, z: p[2] - middle.z };
     const { hit, landed } = this.body.events();
     this.lastPlayer = [...p];
     const motion = env.motion && !reduced;
@@ -1176,51 +1289,73 @@ export class World3D {
     let gate = 0,
       blinds = 0;
     this.breezes = [];
-    for (const record of this.deviceObjects) {
-      const d = record.device,
-        s = deviceState(d, outputs, env, state.outputScales);
-      const live = !!record.wires?.ok;
-      glow(record.face, s.on ? 0.9 : live ? 0.45 : 0, s.on ? '#ffb23a' : '#5fd38a', '#59646a');
-      for (const update of record.updates)
-        update({
-          s,
-          env,
-          t: this.visualClock,
-          dt: state.paused ? 0 : realDt,
-          live,
-          reduced,
-          sensing: true,
-          fanAngle: this.fanAngle,
-          colour: d.id === 'rgb' ? toolColor : null,
-        });
-      for (const part of record.parts)
-        if (part.droplet !== undefined) {
-          const cycle = reduced ? 0.5 : (t * 1.7 + part.droplet * 0.13) % 1;
-          part.pos[1] = record.sprayFloor + 0.55 + Math.sin(cycle * Math.PI) * 0.7;
-          part.opacity = s.flow ? 0.75 : 0;
-        }
-      // The landmark has a gate of its own.
-      if (d.id === 'gate' && d.area !== this.model.landmark?.name) gate = s.angle;
-      if (d.id === 'servo') blinds = s.angle;
-      if (BLOWERS.includes(d.id) && s.on)
-        this.breezes.push({ pos: record.focus, level: s.brightness * (d.id === 'ac' ? 0.6 : 1) });
+    // The devices on the bench, and those of the work left standing at other places.
+    const states = [],
+      sets = [
+        {
+          records: this.deviceObjects,
+          wiring: this.wiring,
+          work: { outputs, scales: state.outputScales, running: state.running },
+        },
+        ...this.placed.values(),
+      ];
+    for (const { records, wiring, work } of sets) {
+      const readings = { ...env, ...work.env },
+        stateOf = (d) => deviceState(d, work.outputs, readings, work.scales);
+      for (const record of records) {
+        const d = record.device,
+          s = stateOf(d);
+        states.push({ device: d, state: s, env: readings });
+        const live = !!record.wires?.ok;
+        glow(record.face, s.on ? 0.9 : live ? 0.45 : 0, s.on ? '#ffb23a' : '#5fd38a', '#59646a');
+        for (const update of record.updates)
+          update({
+            s,
+            env: readings,
+            t: this.visualClock,
+            dt: state.paused ? 0 : realDt,
+            live,
+            reduced,
+            sensing: true,
+            fanAngle: this.fanAngle,
+            colour: d.id === 'rgb' ? toolColor : null,
+          });
+        for (const part of record.parts)
+          if (part.droplet !== undefined) {
+            const cycle = reduced ? 0.5 : (t * 1.7 + part.droplet * 0.13) % 1;
+            part.pos[1] = record.sprayFloor + 0.55 + Math.sin(cycle * Math.PI) * 0.7;
+            part.opacity = s.flow ? 0.75 : 0;
+          }
+        // The home's own gate and blinds, not those of a place in the town.
+        if (d.id === 'gate' && record.atHome) gate = s.angle;
+        if (d.id === 'servo' && record.atHome) blinds = s.angle;
+        if (BLOWERS.includes(d.id) && s.on)
+          this.breezes.push({ pos: record.focus, level: s.brightness * (d.id === 'ac' ? 0.6 : 1) });
+      }
+      wiring?.update({
+        t: this.visualClock,
+        dt: state.paused ? 0 : realDt,
+        reduced,
+        running: !!work.running,
+        isOn: (record) => stateOf(record.device).on,
+      });
     }
-    this.wiring?.update({
-      t: this.visualClock,
-      dt: state.paused ? 0 : realDt,
-      reduced,
-      running: !!state.running,
-      isOn: (record) => deviceState(record.device, outputs, env, state.outputScales).on,
-    });
     updateLandmarkCourt(
       this.model,
-      landmarkLevels(this.model, this.deviceObjects, (d) =>
-        deviceState(d, outputs, env, state.outputScales),
-      ),
+      landmarkLevels(this.model, states, (d) => states.find((r) => r.device === d).state),
       state.paused ? 0 : realDt,
       this.visualClock,
       reduced,
     );
+    updateIotSites(this.model, states, {
+      env,
+      t: this.visualClock,
+      dt: state.paused ? 0 : realDt,
+      reduced,
+      dark: (env.light ?? 70) < STREET_LIGHT_LEVEL,
+      colour: toolColor,
+      progress: state.placeProgress,
+    });
     const passage = this.model.community.sim.people.some(
       (person) =>
         Math.abs(person.x + this.model.community.origin.x) < 2 &&
@@ -1241,7 +1376,9 @@ export class World3D {
       ? +atGate
       : clamp((this.gatePushed || 0) + (atGate ? 3.4 : -1.6) * realDt, 0, 1);
     gate = Math.max(gate, (this.gatePushed ** 2 * (3 - 2 * this.gatePushed) * Math.PI) / 2);
-    const target = state.devices.some((d) => d.id === 'led' && (outputs[d.pin] || 0) > 0);
+    const target = this.deviceObjects.some(
+      ({ device: d, atHome }) => atHome && d.id === 'led' && (outputs[d.pin] || 0) > 0,
+    );
     for (const lamp of this.model.lamps) {
       lamp.color = target ? '#ffe4a0' : '#c9bf9c';
       lamp.emission = target ? 1 : 0;
@@ -1318,7 +1455,15 @@ export class World3D {
     this.skyContext = { date, location: this.skyLocation };
     // Farm animals roam and graze in real time; windmills turn with the wind.
     updateLandscape(this.model, env, realDt, reduced || state.paused);
-    updateFarm(this.model, state.devices, outputs, env, this.visualClock, reduced);
+    // The hen house and the feed station are the home's: a gate or a motor in the town is not theirs.
+    updateFarm(
+      this.model,
+      this.deviceObjects.filter((r) => r.atHome).map((r) => r.device),
+      outputs,
+      env,
+      this.visualClock,
+      reduced,
+    );
     if (!state.paused) updateAnimals(this.model.animals, this.visualClock, realDt, reduced);
     for (const mill of this.model.windmills || []) {
       if (!reduced) mill.angle += realDt * (0.6 + Math.min(4, (env.wind || 0) / 12));
@@ -1842,8 +1987,13 @@ export class World3D {
       if (section.lamp.emission) candidates.push({ pos: section.lamp.pos, color: [1, 0.77, 0.43] });
     for (const lamp of this.model.landmark?.lamps || [])
       if (lamp.emission) candidates.push({ pos: lamp.pos, color: [1, 0.82, 0.55], range: 9 });
+    for (const lamp of siteLamps(this.model))
+      candidates.push({ pos: lamp.pos, color: color(lamp.color).slice(0, 3), range: 7 });
     // The student's own lamps come before the town's: they are what the program is there to light.
-    for (const d of this.deviceObjects)
+    for (const [d, own] of [
+      ...this.deviceObjects.map((d) => [d, true]),
+      ...[...this.placed.values()].flatMap((set) => set.records.map((d) => [d, false])),
+    ])
       if (d.light?.emission)
         candidates.push({
           pos: d.light.pos,
@@ -1851,7 +2001,7 @@ export class World3D {
             .slice(0, 3)
             .map((v) => v * Math.sqrt(d.light.emission * d.power * (1 - day * 0.72))),
           range: d.range,
-          own: true,
+          own,
         });
     const away = (lamp) =>
       Math.hypot(lamp.pos[0] - this.target[0], lamp.pos[2] - this.target[2]) - (lamp.own ? 25 : 0);

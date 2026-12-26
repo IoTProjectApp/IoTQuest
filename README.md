@@ -62,6 +62,14 @@ Each city's great building is also somewhere to work. Click it, or its name in t
 
 `public/world/landmark-places.js` holds each building's name, keeper and lamps, and where the bridge and forecourt are; `landmark-court.js` builds the forecourt. Devices that cannot draw the detailed look get a simpler building in the same place, with the same quests. A new city needs an entry in `landmark-places.js` as well as in `landmarks.js` and `scenes.js` (`tests/town-life.test.mjs` checks).
 
+#### Work areas all over town
+
+Every city has 18 outdoor work areas (`public/world/iot-site-list.js`), from footpath lights and a storm drain to a frog pond and a town clock. Each has a board for the devices, a beacon that shows how the work is going (grey: nothing installed, orange: installed, green: running) and equipment that does what the program says. Each also has a quest (158–175, `public/quests/site-quests.js`). `iot-sites.js` finds free, level ground within reach on foot for every one of them, whatever the city's layout, and builds the pad; `iot-site-fixtures.js` builds what stands on it. To add one, give it an entry in the list, a fixture and a quest at the end of the site quests (`tests/iot-sites.test.mjs` checks all three in every city).
+
+On open ground the technician can also put down areas of their own, up to eight per city: walk there and press E, or choose **Set up devices here**.
+
+Each place in the town has a controller of its own, with its own devices, wiring, program and readings. What is installed there stays, and a program left running goes on running when the technician walks on, after a reload too (`public/game/town-work.js`, run by `public/sim/town-worker.js`). Motion sensors there notice whoever walks past. The home is one place with one controller for all its rooms. **Places** lists everywhere devices can go, how the work there is going and how far it is.
+
 The destination globe has the same two looks: `public/ui/earth.js` draws the Earth from space, with coasts and borders from `countries.json`, painted deserts, mountains, forests and ice, made-up drifting cloud and the real bright stars.
 
 Software WebGL (some Chromebooks, and CI) and drivers that cannot run these shaders keep the plainer look, and players can choose it with **Settings → Detailed graphics**. `tests/browser/detailed-graphics.browser.mjs` draws both detailed looks, and three of the places, on CI's software WebGL, so a shader that does not compile fails the tests.

@@ -97,7 +97,20 @@ import { projectFiles, zipFiles } from '../public/game/project-package.js';
 import { isLocationUnlocked, completedQuestCount } from '../public/game/locations.js';
 import { advancedMenu } from '../public/sim/advanced-tools.js';
 import { weatherHTML } from '../public/ui/travel.js';
-import { townMap, mapOffset, MAP_SCALE } from '../public/ui/town-map.js';
+import { townMap, workMarks, mapOffset, MAP_SCALE } from '../public/ui/town-map.js';
+import { IOT_SITES, MOST_SPOTS, siteOf } from '../public/world/iot-site-list.js';
+import {
+  freeProjectKey,
+  isFreeKey,
+  localReadings,
+  sharedPins,
+  SPOT_NAME_LENGTH,
+  spotName,
+  forgetPlace,
+  standingWork,
+} from '../public/game/town-work.js';
+import { townOutputAreas } from '../public/quests/community-quests.js';
+import { TownRunner } from '../public/sim/town-runner.js';
 import { questWay, inMetres, onMap } from '../public/ui/quest-way.js';
 import {
   sensorReading,
@@ -293,14 +306,24 @@ function harness(
     storage = new Map(initialSaved ? [['iotquest-v1', JSON.stringify(initialSaved)]] : []);
   globalThis.document = document;
   class Worker {
-    constructor() {
+    constructor(url) {
       this.rt = null;
       this.terminated = false;
+      // town-worker.js runs the programs left standing in the town.
+      this.town = url.includes('town-worker') ? new TownRunner() : null;
     }
     postMessage(message) {
       const data = structuredClone(message);
       const deliver = () => {
         if (this.terminated) return;
+        if (this.town) {
+          if (data.programs) this.town.set(data.programs);
+          if (data.env)
+            this.onmessage?.({
+              data: { results: this.town.step(data.env, data.passing, data.ms, data.count) },
+            });
+          return;
+        }
         try {
           if (data.type === 'start' || data.type === 'debugStart')
             this.rt = new Runtime(data.code, data.language, data.devices, data.board);
@@ -414,6 +437,19 @@ function harness(
     completedQuestCount,
     advancedMenu,
     townMap,
+    workMarks,
+    IOT_SITES,
+    MOST_SPOTS,
+    siteOf,
+    freeProjectKey,
+    isFreeKey,
+    localReadings,
+    sharedPins,
+    SPOT_NAME_LENGTH,
+    spotName,
+    forgetPlace,
+    standingWork,
+    townOutputAreas,
     mapOffset,
     MAP_SCALE,
     questWay,
@@ -515,7 +551,7 @@ function harness(
   });
   vm.runInContext(
     source.replace(/^import [^;]*;\n/gm, '') +
-      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,giveRoom,showOnMinimap,showDevice,hideDevice,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup};',
+      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,giveRoom,showOnMinimap,showDevice,hideDevice,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup,placeProgress,getPlaced:()=>placed};',
     ctx,
   );
   return {
@@ -2429,6 +2465,8 @@ function attachRenderedWorld(h) {
         paused: h.api.labState().paused,
         running: h.api.getRunning(),
         communityMission: !!h.api.mission().communityQuest,
+        placed: h.api.getPlaced(),
+        placeProgress: h.api.placeProgress,
       }),
     });
   } finally {
@@ -2441,7 +2479,9 @@ test('paused 3D building and area clicks immediately place the technician and op
   const h = harness(),
     world = attachRenderedWorld(h);
   h.api.labState().paused = true;
-  for (const area of world.model.community.areas.filter((a) => !a[3]?.civicSection)) {
+  // (The outdoor work areas have marks of their own there: see tests/iot-sites.test.mjs.)
+  const buildings = world.model.community.areas.filter((a) => !a[3]?.civicSection && !a[3]?.site);
+  for (const area of buildings) {
     h.document.getElementById('freeBtn').click();
     h.api.setLayout('world');
     h.api.changeView('world');
@@ -2554,6 +2594,318 @@ test('clicking a building in the overview keeps a running program and a free bui
   assert.equal(world.indoorArea, 'Factory floor');
 });
 
+// ---- Work areas out in the town, each with a controller of its own ------------------
+const idsOf = (project) => Array.from(project.devices, (d) => d.id),
+  areasOf = (project) => Array.from(project.devices, (d) => d.area);
+// Does the quest at a work area as far as running its worked solution.
+function setUpSite(h, area) {
+  h.api.enterArea(area);
+  assert.equal(h.api.mission().area, area);
+  for (const id of h.api.mission().ids) {
+    h.api.installDialog(id);
+    h.document.getElementById('confirmInstall').click();
+  }
+  h.api.switchTab('wiring');
+  h.document.getElementById('connectAll').click();
+  h.api.loadExample();
+}
+test('every work area’s quest can be passed, within its budget, with and without the 3D world', () => {
+  for (const drawn of [false, true]) {
+    const h = harness();
+    if (drawn) attachRenderedWorld(h);
+    for (const { name } of IOT_SITES) {
+      setUpSite(h, name);
+      h.api.testSolution();
+      const failed = JSON.stringify(h.api.getTests().filter((r) => !r.pass));
+      assert.equal(h.api.getPassed(), true, name + (drawn ? ' in 3D ' : ' ') + failed);
+    }
+    assert.equal(h.api.getPlaced().length, IOT_SITES.length - 1, 'all of them stay');
+  }
+});
+test('a program left at a work area goes on running, and is taken up again there', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    lights = 'Footpath lights',
+    pond = 'Frog pond';
+  setUpSite(h, lights);
+  Object.assign(h.api.state.env, { light: 5, motion: 1 });
+  h.api.run();
+  assert.equal(h.api.placeProgress(lights), 'running');
+  const pin = h.api.project().devices.find((d) => d.id === 'streetLight').pin;
+  assert.equal(h.api.getOutputs()[pin], 1);
+  // On to the next: a controller of its own, with nothing on it yet.
+  setUpSite(h, pond);
+  assert.equal(h.api.placeProgress(pond), 'installed');
+  assert.equal(h.api.placeProgress(lights), 'running');
+  const [work] = h.api.getPlaced();
+  assert.equal(work.place, lights);
+  // The lamp answers to whoever walks past there, not to the slider of the quest that is open.
+  h.api.state.env.light = 5;
+  world.someoneAt = () => true;
+  h.advanceTimer();
+  assert.equal(work.outputs[pin], 1);
+  assert.equal(work.sharedOutputs[lights + ':' + pin], 1);
+  world.someoneAt = () => false;
+  h.advanceTimer();
+  assert.equal(work.outputs[pin], 0);
+  // Both are drawn, and what stands at the first follows its own program.
+  world.someoneAt = () => true;
+  h.advanceTimer();
+  world.render(0, 0.2);
+  assert.equal(world.placed.get(lights).records.length, 3);
+  assert.ok(world.deviceObjects.every((r) => r.device.area === pond));
+  const site = world.model.community.sites.find((s) => s.name === lights);
+  assert.ok(
+    site.fixture.lamps.some((l) => l.emission > 0.3),
+    'its lamps are lit',
+  );
+  assert.equal(world.model.lamps[0].emission, 0, 'the home’s garden lamps are not');
+  // Back there it is still running; stopped, it stays stopped.
+  h.api.enterArea(lights);
+  assert.equal(h.api.getRunning(), true);
+  assert.equal(h.api.mission().area, lights);
+  world.render(0, 0.2);
+  assert.equal(world.placed.has(lights), false, 'not drawn twice');
+  h.document.getElementById('stopBtn').click();
+  assert.equal(h.api.placeProgress(lights), 'installed');
+  h.api.enterArea(pond);
+  h.advanceTimer();
+  assert.equal(h.api.getPlaced().find((w) => w.place === lights).running, false);
+});
+test('coming back to a running program leaves a paused clock paused', () => {
+  const h = harness();
+  setUpSite(h, 'Footpath lights');
+  h.api.run();
+  h.api.enterArea('Frog pond');
+  h.api.setClockSpeed(0);
+  h.api.enterArea('Footpath lights');
+  assert.equal(h.api.getRunning(), true);
+  assert.equal(h.document.getElementById('clockSpeed').value, '0');
+  assert.equal(h.api.labState().paused, true);
+  // Pressing Run still starts the clock.
+  h.api.run();
+  assert.equal(h.document.getElementById('clockSpeed').value, '1');
+  assert.equal(h.api.labState().paused, false);
+});
+test('a reload at a work area keeps the controller and language chosen for everything else', () => {
+  const h = harness();
+  h.api.selectMission(0);
+  setUpSite(h, 'Market stall');
+  h.api.changeBoard('Raspberry Pi Pico');
+  h.api.switchTab('code');
+  h.api.loadExample();
+  h.api.run();
+  h.api.selectMission(0);
+  h.api.changeBoard('ESP32');
+  h.api.enterArea('Market stall');
+  assert.equal(h.api.state.board, 'Raspberry Pi Pico');
+  h.windowEvent('pagehide');
+  h.api.changeView('world');
+  h.api.enterArea('Market stall');
+  const later = harness(JSON.parse(h.storage.get('iotquest-v1')));
+  later.api.resumeLegacy();
+  assert.equal(later.api.mission().area, 'Market stall');
+  assert.equal(later.api.state.board, 'Raspberry Pi Pico');
+  later.api.selectMission(0);
+  assert.equal(later.api.state.board, 'ESP32');
+});
+test('a backup restored over a program left running waits to be run', async () => {
+  const h = harness();
+  setUpSite(h, 'Weather mast');
+  h.api.run();
+  const { mission: missionIndex, projects } = h.api.state;
+  await h.api.previewImport(importZip({ missionIndex }), 'mast.zip');
+  h.document.getElementById('confirmImport').click();
+  h.api.switchTab('code');
+  h.api.enterArea('Weather mast');
+  h.api.loadExample();
+  setUpSite(h, 'Weather mast');
+  h.api.run();
+  assert.equal(h.api.placeProgress('Weather mast'), 'running');
+  h.api.selectMission(0);
+  assert.equal(h.api.placeProgress('Weather mast'), 'running');
+  const backup = Object.keys(projects).find((k) => k.startsWith(missionIndex + '~backup-'));
+  assert.ok(h.api.restoreBackup('legacy', backup));
+  assert.equal(h.api.placeProgress('Weather mast'), 'installed');
+});
+test('changed work at a place stands still until it is run again', () => {
+  const h = harness();
+  setUpSite(h, 'Weather mast');
+  h.api.run();
+  assert.equal(h.api.placeProgress('Weather mast'), 'running');
+  h.api.changeBoard('Raspberry Pi Pico');
+  assert.equal(h.api.placeProgress('Weather mast'), 'installed');
+  h.api.enterArea('Bird bath');
+  assert.equal(h.api.placeProgress('Weather mast'), 'installed');
+});
+test('each place keeps its own controller and language, and the others keep theirs', () => {
+  const h = harness();
+  h.api.selectMission(0);
+  setUpSite(h, 'Market stall');
+  h.api.changeBoard('Raspberry Pi Pico');
+  h.api.switchTab('code');
+  h.api.loadExample();
+  const devices = structuredClone(h.api.project().devices),
+    program = h.api.code();
+  h.api.run();
+  assert.equal(h.api.getRunning(), true);
+  h.api.state.board = 'Raspberry Pi Pico';
+  h.api.selectMission(0);
+  h.api.changeBoard('ESP32');
+  h.api.enterArea('Market stall');
+  assert.equal(h.api.state.board, 'Raspberry Pi Pico', 'the one that is there');
+  assert.deepEqual(structuredClone(h.api.project().devices), devices);
+  assert.equal(h.api.code(), program);
+  assert.equal(h.api.getRunning(), true);
+  h.api.selectMission(0);
+  assert.equal(h.api.state.board, 'ESP32', 'and elsewhere the one chosen there');
+});
+test('free build takes over what a quest left at a place, and goes with the technician', () => {
+  const h = harness();
+  attachRenderedWorld(h);
+  setUpSite(h, 'Bike dock');
+  const quest = h.api.project();
+  h.document.getElementById('freeBtn').click();
+  assert.equal(h.api.mission().area, 'Bike dock');
+  assert.notEqual(h.api.project(), quest);
+  assert.deepEqual(idsOf(h.api.project()), idsOf(quest));
+  // Another place has none of it, and any device can go there.
+  h.api.enterArea('Bird bath', { keepProject: true });
+  assert.equal(h.api.project().devices.length, 0);
+  h.api.installDialog('fan');
+  assert.equal(h.document.getElementById('installArea').value, 'Bird bath');
+  h.document.getElementById('confirmInstall').click();
+  assert.deepEqual([...idsOf(h.api.project()), ...areasOf(h.api.project())], ['fan', 'Bird bath']);
+  // Installing somewhere else in the town is done on that place's own board.
+  h.api.installDialog('fan');
+  h.document.getElementById('installArea').value = 'Town clock';
+  h.document.getElementById('confirmInstall').click();
+  assert.equal(h.api.mission().area, 'Town clock');
+  assert.deepEqual(areasOf(h.api.project()), ['Town clock']);
+  // The home is one place, with one controller for all its rooms.
+  h.api.enterArea('Kitchen');
+  assert.equal(h.api.project().devices.length, 0);
+  assert.equal(h.api.mission().area, 'House & garden');
+  // Out of free build, a click where the technician's own work stands takes that up again.
+  h.document.getElementById('freeBtn').click();
+  h.api.enterArea('Bird bath');
+  assert.deepEqual(areasOf(h.api.project()), ['Bird bath']);
+});
+test('an area of one’s own: set up where one stands, kept with the save, and removed', async () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    $ = (id) => h.document.getElementById(id),
+    { origin, sim } = world.model.community,
+    // Somewhere on the pavement with no other place near.
+    at = Object.values(sim.map.walks.nodes)
+      .map((n) => fromWorld(n.x + origin.x, n.z + origin.z))
+      .find(
+        (p) =>
+          world.roomForSpot(p) &&
+          h.api.allAreas().every((a) => Math.hypot(a[1] - p.x, a[2] - p.y) > 20),
+      );
+  h.api.state.travelScreen = false;
+  h.api.changeView('world');
+  world.arrive(at);
+  h.api.state.player = at;
+  h.api.projectWorldLabels(world);
+  assert.equal($('worldWork').hidden, false);
+  assert.equal($('worldWorkName').textContent, 'Set up devices here');
+  $('worldWork').click();
+  assert.equal($('modalTitle').textContent, 'Set up devices here');
+  $('spotName').value = 'Frog pond';
+  $('confirmSpot').click();
+  assert.equal(h.api.mission().area, 'Frog pond 2', 'names are not used twice');
+  assert.equal(world.indoorArea, 'Frog pond 2');
+  h.api.installDialog('led');
+  assert.equal($('installArea').value, 'Frog pond 2');
+  $('confirmInstall').click();
+  world.render(0, 0.2);
+  assert.equal(world.deviceObjects[0].device.area, 'Frog pond 2');
+  // Kept: after a reload it is there again, with what was installed.
+  h.api.changeView('world');
+  h.windowEvent('pagehide');
+  const saved = JSON.parse(h.storage.get('iotquest-v1')),
+    later = harness(saved),
+    again = attachRenderedWorld(later);
+  assert.equal(saved.spots.length, 1);
+  later.api.resumeLegacy();
+  assert.deepEqual(
+    again.model.community.ownSpots.map((s) => s.name),
+    ['Frog pond 2'],
+  );
+  assert.equal(later.api.placeProgress('Frog pond 2'), 'installed');
+  // In another city there is none; back here it can be taken away with all that is on it.
+  later.api.state.freeExploration = true;
+  await later.api.enterLocation('kyoto');
+  assert.equal(again.model.community.ownSpots.length, 0);
+  later.api.resumeLegacy();
+  later.document.getElementById('openPlaces').click();
+  later.document.querySelectorAll('[data-remove-spot]')[0].click();
+  assert.equal(later.document.getElementById('modalTitle').textContent, 'Remove Frog pond 2?');
+  later.document.getElementById('confirmRemoveSpot').click();
+  assert.equal(again.model.community.ownSpots.length, 0);
+  assert.equal(later.api.state.spots.length, 0);
+  assert.equal(
+    Object.keys(later.api.state.projects).some((k) => k.includes('Frog pond 2')),
+    false,
+  );
+  assert.ok(!later.api.allAreas().some((a) => a[0] === 'Frog pond 2'));
+});
+test('taking an area away takes only what was on it, also from a project shared with the home', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    { state } = h.api,
+    device = (id, area, pin) => ({ id, area, pin, power: true, ground: true });
+  state.spots = [{ id: 'spot-a', name: 'Shed', x: 30, z: 30, facing: 0, y: 0 }];
+  world.addSpot(state.spots[0]);
+  // Free build brought in from a file can have devices in several places on the home's board.
+  state.projects.free = {
+    devices: [device('led', 'Kitchen', 26), device('fan', 'Shed', 27)],
+    code: { cpp: 'void loop(){}' },
+  };
+  state.standing = { Shed: { key: 'free', language: 'cpp', running: false, local: {} } };
+  h.document.getElementById('openPlaces').click();
+  h.document.querySelectorAll('[data-remove-spot]')[0].click();
+  h.document.getElementById('confirmRemoveSpot').click();
+  assert.equal(world.model.community.ownSpots.length, 0);
+  assert.deepEqual(areasOf(state.projects.free), ['Kitchen']);
+  assert.equal(state.projects.free.code.cpp, 'void loop(){}');
+  assert.equal(state.standing.Shed, undefined);
+});
+test('a program left running when its tests pass is kept with the save', () => {
+  const h = harness();
+  setUpSite(h, 'Storm drain');
+  h.api.testSolution();
+  assert.equal(h.api.getPassed(), true);
+  assert.equal(h.api.placeProgress('Storm drain'), 'running');
+  // The page is closed straight away.
+  h.windowEvent('pagehide');
+  const saved = JSON.parse(h.storage.get('iotquest-v1'));
+  assert.equal(saved.standing['Storm drain'].running, true);
+});
+test('Places lists every place in the town with how the work there is going', () => {
+  const h = harness();
+  attachRenderedWorld(h);
+  setUpSite(h, 'Solar tracker');
+  h.api.run();
+  h.document.getElementById('openPlaces').click();
+  const listed = h.document.querySelectorAll('[data-place]').map((b) => b.dataset.place);
+  assert.deepEqual(
+    [...listed].sort(),
+    Array.from(h.api.allAreas())
+      .filter((a) => a[3]?.communityType)
+      .map((a) => a[0])
+      .sort(),
+  );
+  assert.match(h.document.getElementById('modalBody').innerHTML, /1 place has a program running/);
+  h.document
+    .querySelectorAll('[data-place]')
+    .find((b) => b.dataset.place === 'Weather mast')
+    .click();
+  assert.equal(h.api.mission().area, 'Weather mast', 'its program at the tracker does not hold it');
+  assert.equal(h.api.placeProgress('Solar tracker'), 'running');
+});
 test('leaving a community workstation for the world view restores home movement', () => {
   const h = harness(),
     world = attachRenderedWorld(h);
@@ -3025,6 +3377,81 @@ test('an import that fails part way leaves the game exactly as it was', async ()
   assert.equal(h.api.state.projects[0].code.cpp, mine);
   assert.ok(!Object.keys(h.api.state.projects).some((k) => k.includes('~backup-')));
   assert.equal(h.api.project().devices.length, missions[0].ids.length);
+});
+test('a failed import at a work area still gives the chosen controller back afterwards', async () => {
+  const h = harness();
+  h.api.selectMission(0);
+  setUpSite(h, 'Weather mast');
+  h.api.changeBoard('Raspberry Pi Pico');
+  h.api.switchTab('code');
+  h.api.loadExample();
+  h.api.run();
+  h.api.selectMission(0);
+  h.api.changeBoard('ESP32');
+  h.api.enterArea('Weather mast');
+  assert.equal(h.api.state.board, 'Raspberry Pi Pico');
+  const plan = await h.api.previewImport(importZip({}), 'odd.zip');
+  plan.devices = null;
+  h.document.getElementById('confirmImport').click();
+  assert.equal(h.document.getElementById('modalTitle').textContent, 'Project not imported');
+  assert.equal(h.api.mission().area, 'Weather mast');
+  assert.equal(h.api.state.board, 'Raspberry Pi Pico');
+  h.api.selectMission(0);
+  assert.equal(h.api.state.board, 'ESP32');
+});
+test('an import for a work area opens in its own language, not that of the work it replaces', async () => {
+  const h = harness();
+  setUpSite(h, 'Weather mast');
+  h.api.run();
+  const missionIndex = h.api.state.mission;
+  assert.equal(h.api.state.language, 'cpp');
+  h.api.selectMission(0);
+  await h.api.previewImport(
+    importZip({
+      missionIndex,
+      language: 'python',
+      code: { python: '# imported\nwhile True:\n    time.sleep(1)' },
+    }),
+    'mast.zip',
+  );
+  h.document.getElementById('confirmImport').click();
+  assert.equal(h.api.mission().area, 'Weather mast');
+  assert.equal(h.api.state.language, 'python');
+  assert.match(h.api.code(), /imported/);
+  assert.equal(h.api.getRunning(), false, 'imported work is not started unasked');
+});
+test('free build imported to a work area replaces what ran there, language and all', async () => {
+  const h = harness();
+  attachRenderedWorld(h);
+  setUpSite(h, 'Bird bath');
+  h.document.getElementById('freeBtn').click();
+  h.api.run();
+  assert.equal(h.api.placeProgress('Bird bath'), 'running');
+  const devices = structuredClone(h.api.project().devices);
+  h.document.getElementById('freeBtn').click();
+  h.api.selectMission(0);
+  await h.api.previewImport(
+    importZip({
+      slot: 'free',
+      missionIndex: null,
+      devices,
+      language: 'python',
+      code: { python: '# imported\nwhile True:\n    time.sleep(1)' },
+    }),
+    'bath.zip',
+  );
+  h.document.getElementById('confirmImport').click();
+  assert.equal(h.api.project().devices.length, devices.length);
+  assert.equal(h.api.project().devices[0].area, 'Bird bath');
+  assert.equal(h.api.state.language, 'python');
+  assert.match(h.api.code(), /imported/);
+  assert.equal(h.api.getRunning(), false);
+  // Left and come back to, it is still the imported program, still waiting to be run.
+  h.api.enterArea('Town clock');
+  assert.equal(h.api.placeProgress('Bird bath'), 'installed');
+  h.api.enterArea('Bird bath');
+  assert.equal(h.api.state.language, 'python');
+  assert.match(h.api.code(), /imported/);
 });
 test('an import for a locked destination opens there', async () => {
   const h = harness();

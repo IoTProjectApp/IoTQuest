@@ -1,5 +1,6 @@
 import { createLabState } from '../sim/lab.js';
 import { missions } from '../quests/missions.js';
+import { sanitizeSpots, sanitizeStanding } from './town-work.js';
 const isRecord = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 export const BOARDS = ['ESP32', 'Raspberry Pi Pico', 'Raspberry Pi Pico W'];
 export const EVIDENCE_LIMIT = 50;
@@ -143,6 +144,8 @@ function sanitizeProfile(p) {
       Number.isInteger(p.mission) && p.mission >= 0 && p.mission < missions.length ? p.mission : 0,
     env: isRecord(p.env) ? p.env : undefined,
     board: BOARDS.includes(p.board) ? p.board : undefined,
+    standing: sanitizeStanding(p.standing),
+    spots: sanitizeSpots(p.spots),
   };
 }
 export function sanitizeSaved(raw) {

@@ -320,6 +320,11 @@
   .map-location {
     bottom: 64px;
   }
+  .world-work {
+    bottom: 104px;
+    left: 16px;
+    transform: none;
+  }
   .dpad {
     right: 16px;
     bottom: 96px;
@@ -561,6 +566,19 @@
     height: 40px;
   }
   .camera-bar button:has(span) .icon {
+    display: none;
+  }
+  /* Places lists the buildings too. */
+  #communityProgram {
+    display: none;
+  }
+  .world-work {
+    bottom: 80px;
+    left: 16px;
+    height: 40px;
+    transform: none;
+  }
+  .world-work kbd {
     display: none;
   }
   .key-hints {

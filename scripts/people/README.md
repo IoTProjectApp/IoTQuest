@@ -44,7 +44,7 @@ and movements (`BUILT_IN` in `character-clips.js`).
 - `motions.py`: which recordings there are, where each starts and stops, and the movements put
   together by hand (a bow, sitting, a swim stroke). Change movements here.
 - `capture.py`, `clips.py`: put a recording on the game's skeleton, keep feet on the ground, close
-  loops.
+  loops, and correct how the head, arms and fingers are held (`poise`, `hang`, `hands`).
 - `glb.py`, `pictures.py`: write glTF files and pictures.
 - `pack.mjs`: packs the finished files for downloading.
 

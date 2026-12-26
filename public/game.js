@@ -11,6 +11,7 @@ import {
   isHousehold,
 } from './people/section-residents.js';
 import { HOME_AREAS } from './world/home-areas.js';
+import { IOT_SITES, MOST_SPOTS, siteOf } from './world/iot-site-list.js';
 import {
   createConversation,
   chooseRequest,
@@ -56,6 +57,16 @@ import { isLocationUnlocked, completedQuestCount } from './game/locations.js';
 import { setupTravel, weatherHTML } from './ui/travel.js';
 import { esc, setHTML } from './game/html.js';
 import { sanitizeSaved } from './game/persistence.js';
+import {
+  forgetPlace,
+  freeProjectKey,
+  isFreeKey,
+  localReadings,
+  sharedPins,
+  SPOT_NAME_LENGTH,
+  spotName,
+  standingWork,
+} from './game/town-work.js';
 import { highlight } from './sim/syntax-highlight.js';
 import { SerialPlotter, findThresholds, PLOT_LIMIT } from './sim/plotter.js';
 import { timelineResults } from './quests/quest-timeline.js';
@@ -81,10 +92,11 @@ import { dashboardHTML, dashboardLiveHTML } from './ui/dashboard-view.js';
 import { BoardLink, readingsToEnv, outputLine, boardProgram } from './sim/hardware.js';
 import { boardPanelHTML } from './ui/board-view.js';
 import { technicianLook } from './people/character-outfits.js';
-import { townMap, mapOffset, MAP_SCALE } from './ui/town-map.js';
+import { townMap, workMarks, mapOffset, MAP_SCALE } from './ui/town-map.js';
 import { questWay, inMetres, onMap } from './ui/quest-way.js';
 import { sensorReading, outputReading, wireRows, controllerRows } from './ui/device-card.js';
 import { wireStates } from './sim/pins.js';
+import { townOutputAreas } from './quests/community-quests.js';
 import {
   parseQuestFile,
   loadCustomQuests,
@@ -215,17 +227,18 @@ let activeFault = null,
   inspectionVariables = {};
 const labState = () => (project().lab ??= createLabState());
 let world3d = null;
-// Free mode inside a recreation area, civic section or neighbour house names its own host.
+// Free build at a place in the town names that place and whoever looks after it.
 function freeAreaHost() {
-  const meta = focusArea?.[3];
-  if (!(meta?.recreation || meta?.civicSection || meta?.regionalNeighbour || meta?.landmark))
-    return { area: 'House & garden', resident: 'Maya', role: 'Your creative companion' };
-  const actor = world3d?.model.actors?.find((a) => a.community && a.area === focusArea[0]),
-    lot = recreationLots.find((b) => b.type === meta.communityType);
+  const companion = { resident: 'Maya', role: 'Your creative companion' },
+    meta = freePlace && nativeAreas().find((a) => a[0] === freePlace)?.[3];
+  if (!meta) return { area: 'House & garden', ...companion };
+  const actor = world3d?.model.actors?.find((a) => a.community && a.area === freePlace),
+    lot = recreationLots.find((b) => b.type === meta.communityType),
+    site = siteOf(meta.communityType);
   return {
-    area: focusArea[0],
-    resident: lot?.resident ?? actor?.name,
-    role: lot?.role ?? actor?.role,
+    area: freePlace,
+    resident: lot?.resident ?? site?.keeper ?? actor?.name ?? companion.resident,
+    role: lot?.role ?? site?.role ?? actor?.role ?? companion.role,
   };
 }
 
@@ -253,8 +266,13 @@ function nativeAreas() {
       ];
     }),
     [landmarkPlace(state.activeLocation).name, landmark.x, landmark.y, { ...LANDMARK_AREA }],
+    ...IOT_SITES.map(({ type, name, near }) => {
+      const p = fromWorld(COMMUNITY_ORIGIN.x + near[0], COMMUNITY_ORIGIN.z + near[1]);
+      return [name, p.x, p.y, { communityType: type, site: true }];
+    }),
   ];
 }
+const isTownPlace = (name) => !!name && nativeAreas().some((a) => a[0] === name);
 function allAreas() {
   return [...areas, ...nativeAreas()];
 }
@@ -281,9 +299,196 @@ function refreshCommunityInputs() {
     ...sensorOverrides,
   });
 }
+// Work left in the town: each place there has a controller of its own, and what is installed at it
+// stays when the technician goes on to the next. A program left running there goes on running, in
+// one worker for them all (sim/town-worker.js).
+const standing = () => (locationProfile().standing ??= {});
+// What was left at the place that is on the bench.
+const leftHere = () => (activeFault ? undefined : locationProfile().standing?.[openPlace()]);
+// The place in the town that is on the bench, or null while work is at the home.
+const openPlace = () => {
+  const name = !activeFault && free ? freePlace : mission().area;
+  return isTownPlace(name) ? name : null;
+};
+let placed = [],
+  townWorker = null,
+  // Whether the worker has yet to answer.
+  townBusy = false;
+// Keeps what is on the bench as the work at its place. Bug hunts and other challenges are exercises
+// and leave the place as it was.
+function leaveWork(isRunning) {
+  const place = activeFault ? null : openPlace();
+  if (!place) return;
+  const key = projectKey(),
+    { devices } = project();
+  if (devices.length)
+    standing()[place] = {
+      key,
+      language: state.language,
+      running: isRunning,
+      local: localReadings(devices, state.env),
+    };
+  else if (leftHere()?.key === key) delete standing()[place];
+}
+// The readings a place is left with, for its sensors to go on from.
+function leaveReadings() {
+  const left = leftHere();
+  if (left?.key === projectKey()) left.local = localReadings(project().devices, state.env);
+}
+// Shows and runs what stands in the town apart from the place on the bench.
+function syncTown() {
+  const before = new Map(placed.map((work) => [work.place, work]));
+  placed = standingWork(locationProfile(), {
+    open: openPlace(),
+    openKey: projectKey(),
+    exists: isTownPlace,
+  });
+  for (const work of placed) {
+    // One that was running is not switched off for a moment.
+    const { outputs, scales, env, running: was } = before.get(work.place) || {};
+    if (was && work.running) Object.assign(work, { outputs, scales, env });
+    work.sharedOutputs = sharedPins(work.place, work.outputs);
+    work.streets = townOutputAreas.has(work.place);
+  }
+  const programs = placed
+    .filter((work) => work.running && work.code !== undefined)
+    .map(({ place, code, language, wired, board, local }) => ({
+      ...{ place, code, language, devices: wired, board, local },
+    }));
+  if (!programs.length) {
+    townWorker?.terminate();
+    townWorker = null;
+    townBusy = false;
+    return;
+  }
+  if (!townWorker) {
+    townWorker = new Worker('sim/town-worker.js', { type: 'module' });
+    townBusy = false;
+    townWorker.onmessage = ({ data }) => {
+      townBusy = false;
+      for (const work of placed) {
+        const result = data.results?.[work.place];
+        if (!result) continue;
+        if (result.error) {
+          // It stands there switched off until the technician comes back to it.
+          Object.assign(work, { running: false, outputs: {}, sharedOutputs: {} });
+          if (standing()[work.place]) standing()[work.place].running = false;
+          toast('The program at ' + work.place + ' stopped: ' + result.error);
+          save();
+          continue;
+        }
+        if (!work.running) continue;
+        const { outputs, scales, env } = result;
+        Object.assign(work, { outputs, scales, env });
+        work.sharedOutputs = sharedPins(work.place, outputs);
+        if (standing()[work.place]) standing()[work.place].local = env;
+      }
+    };
+    townWorker.onerror = () => {
+      townWorker = null;
+      townBusy = false;
+    };
+  }
+  townWorker.postMessage({ programs });
+}
+// The most steps the town's programs take at once: with the clock turned up each step is longer.
+const TOWN_STEPS = 5;
+function tickTown() {
+  if (!townWorker || townBusy || labState().paused || speed === 0) return;
+  const sensors = world3d?.model.community?.sim.sensors(),
+    passing = Object.fromEntries(
+      placed
+        .filter((work) => work.running && 'motion' in work.local)
+        .map((work) => [work.place, !!world3d?.someoneAt?.(work.place)]),
+    ),
+    count = Math.min(TOWN_STEPS, Math.ceil(speed));
+  townBusy = true;
+  townWorker.postMessage({
+    env: {
+      ...state.env,
+      ...(sensors && {
+        bay: sensors.bay,
+        spaces: sensors.spaces,
+        pedRequest: sensors.request,
+        vibration: sensors.vibration,
+      }),
+    },
+    passing,
+    ms: (TICK_MS * speed) / count,
+    count,
+  });
+}
+// How the work at a place in the town is going: 'empty', 'installed' or 'running'.
+function placeProgress(name) {
+  if (name === openPlace() && project().devices.length) return running ? 'running' : 'installed';
+  const work = placed.find((p) => p.place === name);
+  return work ? (work.running ? 'running' : 'installed') : 'empty';
+}
+// The project last shown on the bench, and the controller and language chosen for everything else
+// while the ones at a place in the town are used there.
+let onBench = null,
+  chosen = null;
+function putBackChosen() {
+  if (chosen) Object.assign(state, chosen);
+  chosen = null;
+}
+// Coming to a place where work was left, the bench has the controller and language that are there.
+const benchKey = () => [state.activeLocation, projectKey()].join(':');
+function takeUpWork() {
+  const key = benchKey();
+  if (onBench === key) return false;
+  logs = [];
+  onBench = key;
+  putBackChosen();
+  const left = leftHere();
+  if (left?.key !== projectKey()) return false;
+  const { board, language } = state,
+    there = { board: project().board || board, language: left.language };
+  if (there.board !== board || there.language !== language) {
+    chosen = { board, language };
+    Object.assign(state, there);
+  }
+  if (!left.running || state.travelScreen) return false;
+  // Back where a program was left running, it is still running, on what its sensors read by now.
+  Object.assign(state.env, left.local);
+  return true;
+}
+// Free build at another place in the town, or at the home (null): that place's own project. It
+// starts from what a quest left there.
+function buildAt(place) {
+  if (!free || place === freePlace) return false;
+  stop(false);
+  const { projects } = locationProfile(),
+    before = projectKey();
+  freePlace = place;
+  // A program written before anything was installed comes along to where that is done.
+  if (!projects[before]?.devices?.length && !projects[projectKey()] && projects[before]) {
+    projects[projectKey()] = projects[before];
+    delete projects[before];
+  }
+  currentPassed = false;
+  testResults = [];
+  startFreeProject();
+  return true;
+}
+function startFreeProject() {
+  const { projects } = locationProfile(),
+    left = freePlace && standing()[freePlace],
+    from = left && projects[left.key],
+    key = projectKey();
+  if (!from || left.key === key || projects[key]?.devices?.length) return;
+  projects[key] = {
+    devices: structuredClone(from.devices),
+    code: { ...from.code },
+    board: from.board,
+  };
+  left.key = key;
+}
 let allConditions = false;
 let tab = 'code',
   free = false,
+  // Where in the town the free build on the bench is, or null for the home.
+  freePlace = null,
   view = 'world',
   focusArea = null,
   zoom = 1,
@@ -360,8 +565,11 @@ const missionKey = (index = state.mission) =>
 const activeKey = () => (activeFault ? 'fault:' + activeFault.id : missionKey());
 // Where a pass is recorded; bug hunts reward once per mission, whatever the language or board.
 const completionKey = () => activeFault?.rewardKey ?? activeKey();
+// The project on the bench: a quest's, or free build's at the place where the technician works.
+const projectKey = () =>
+  !activeFault && free ? freeProjectKey(locationProfile().projects, freePlace) : activeKey();
 const project = () => {
-  const key = !activeFault && free ? 'free' : activeKey();
+  const key = projectKey();
   const projects = locationProfile().projects;
   // Repair quests start with their devices already installed and wired, with a fault to find.
   if (!projects[key])
@@ -455,7 +663,7 @@ function keepUnsavedCode() {
   const unsaved = {
     at: new Date().toISOString(),
     location: state.activeLocation,
-    project: !activeFault && free ? 'free' : activeKey(),
+    project: projectKey(),
     language: state.language,
     code: code(),
   };
@@ -551,18 +759,20 @@ function save() {
     $('saved').textContent = 'Editor play-test · progress is not saved';
     return;
   }
+  // The controller and language of the work area on the bench are kept with it (takeUpWork).
+  const { board, language } = chosen || state;
   if (state.activeLocation !== 'legacy') {
     const p = locationProfile();
     p.mission = state.mission;
-    p.board = state.board;
+    p.board = board;
     p.env = { ...state.env };
   } else {
     state.legacyMission = state.mission;
-    state.legacyBoard = state.board;
+    state.legacyBoard = board;
     state.legacyEnv = { ...state.env };
   }
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, board, language }));
     $('saved').textContent = 'Saved on this device';
   } catch {
     $('saved').textContent = 'Local saving unavailable';
@@ -611,6 +821,8 @@ function markEdited({ typing = false } = {}) {
   edited = true;
   testResults = [];
   errorLine = null;
+  // Changed work stands there until it is run again.
+  leaveWork(false);
   renderSteps();
   if (typing) saveSoon();
   else save();
@@ -619,6 +831,7 @@ function renderMission() {
   // Pausing belongs to the clock the student sees (speed 0, or a program held in the debugger),
   // not to each quest's saved lab: otherwise a quest paused earlier stays frozen at 1×.
   labState().paused = speed === 0 || (!!state.debugPaused && running);
+  const goesOn = takeUpWork();
   adaptProjectToBoard();
   syncSkyControls();
   let m = mission();
@@ -655,6 +868,8 @@ function renderMission() {
   renderEnvironment();
   renderBench();
   renderEffects();
+  syncTown();
+  if (goesOn) run({ resumed: true });
 }
 let wire = { quest: null, live: 0 };
 function renderSteps() {
@@ -883,9 +1098,10 @@ function renderAreas() {
     // The 3D world places every marker; the flat map can only show the ones on the property.
     .filter(([, x, y]) => world3d || (x >= 0 && x <= 100 && y >= 0 && y <= 100))
     .map(
-      ([name, x, y]) =>
+      ([name, x, y, meta]) =>
         '<button class="area-marker ' +
         (mission().area === name ? 'mission-area' : '') +
+        (meta?.site ? ' site' : '') +
         '" data-area="' +
         esc(name) +
         '" style="left:' +
@@ -897,6 +1113,7 @@ function renderAreas() {
         '</button>',
     )
     .join('');
+  mappedWork = '';
   document
     .querySelectorAll('[data-area]')
     .forEach(
@@ -904,9 +1121,9 @@ function renderAreas() {
     );
 }
 // Visiting a building by its area marker, the overview or E beside it keeps a free build, a
-// teacher quest or other challenge, and a running program; otherwise it starts that building's
-// quest.
-const keepCurrentProject = () => free || !!activeFault || running;
+// teacher quest or other challenge, and a program running at the home; otherwise it starts that
+// building's quest. A program running at a place in the town goes on there by itself.
+const keepCurrentProject = () => free || !!activeFault || (running && !openPlace());
 // Whether the technician came to where they are working on foot, and so stays there afterwards.
 let walkedIn = false;
 // stay: they are standing in it already, and start work where they are.
@@ -917,7 +1134,9 @@ function enterArea(name, { keepProject = false, stay = false } = {}) {
     done = (i) => !!currentCompletions()[missionKey(i)],
     here = (m) => m.communityQuest && m.area === name,
     // The landmark has a run of quests: back there with one done, the next begins.
-    next = a[3]?.landmark ? activeMissions().findIndex((m, i) => here(m) && !done(i)) : -1;
+    next = a[3]?.landmark ? activeMissions().findIndex((m, i) => here(m) && !done(i)) : -1,
+    // Where free build of the technician's own stands, that is taken up again.
+    ownWork = isFreeKey(locationProfile().standing?.[name]?.key);
   // Selecting a workstation uses the same immediate placement as home/garden areas.
   if (
     native &&
@@ -926,13 +1145,15 @@ function enterArea(name, { keepProject = false, stay = false } = {}) {
       activeFault ||
       !mission().communityQuest ||
       mission().area !== name ||
+      ownWork ||
       (next >= 0 && done(state.mission)))
   ) {
     const index = next >= 0 ? next : activeMissions().findIndex(here);
-    if (index >= 0) selectMission(index);
-    else if ((a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation) && !free)
-      $('freeBtn').click();
+    if (index >= 0 && !ownWork) selectMission(index);
+    else if (!free) buildFreely(name);
   }
+  // Free build goes along: every place in the town has a controller of its own.
+  const moved = buildAt(native ? name : null);
   walkedIn = stay;
   if (stay) world3d.workIn(name);
   else {
@@ -944,7 +1165,9 @@ function enterArea(name, { keepProject = false, stay = false } = {}) {
   zoom = 1.9;
   const landing = {
     x: a[1],
-    y: a[2] + (a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation ? 0 : 5),
+    y:
+      a[2] +
+      (a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation || a[3]?.site ? 0 : 5),
   };
   if (!stay) state.player = world3d?.findFree(landing) ?? landing;
   const p = toWorld(state.player);
@@ -956,8 +1179,9 @@ function enterArea(name, { keepProject = false, stay = false } = {}) {
     if (!stay) world3d?.snapCamera();
     setLayout('split');
     renderMission();
-    switchTab('inventory');
-  }
+    // Where a program is running there is something to see in its code already.
+    switchTab(running ? 'code' : 'inventory');
+  } else if (moved) renderMission();
   updatePlayer();
   $('world').focus();
   checkVisits();
@@ -1093,7 +1317,23 @@ function updatePlayer() {
   showOnMinimap();
 }
 // The minimap: the home and garden, or away from it the town with the technician in the middle.
-let mappedTown = null;
+let mappedTown = null,
+  mappedWork = '';
+// The work areas on the map and their marks in the world, by how the work at each is going.
+function showWork() {
+  const { sites, ownSpots } = world3d?.model.community || {};
+  if (!sites) return;
+  const work = [...sites, ...ownSpots].map((s) => ({ ...s, progress: placeProgress(s.name) })),
+    key = work.map((s) => s.name + s.progress).join();
+  if (key === mappedWork) return;
+  mappedWork = key;
+  const marks = $('miniTown').querySelector?.('.mini-work');
+  if (marks) marks.innerHTML = workMarks(work);
+  for (const el of document.querySelectorAll('[data-area]')) {
+    const { progress } = work.find((s) => s.name === el.dataset.area) || {};
+    for (const state of ['installed', 'running']) el.classList.toggle(state, progress === state);
+  }
+}
 function showOnMinimap() {
   showPlace();
   const away = !!world3d?.model.community && !world3d.atHome(state.player),
@@ -1107,7 +1347,9 @@ function showOnMinimap() {
   if (mappedTown !== world3d.model) {
     mappedTown = world3d.model;
     $('miniTown').innerHTML = townMap(mappedTown);
+    mappedWork = '';
   }
+  showWork();
   const [x, , z] = toWorld(state.player),
     [left, top] = mapOffset(mappedTown, x, z);
   $('miniTown').style.transform =
@@ -1134,7 +1376,9 @@ function markQuest(map, away) {
   mark.classList.toggle('beyond', beyond);
 }
 // What sets how wide the arrow's button is, so the names in the world keep clear of it.
-let questWayShape = '';
+let questWayShape = '',
+  // The work offered where the technician is standing.
+  workOffered = '';
 // Out walking, an arrow and a distance lead to the quest. Runs every frame, so the page is only
 // touched when what it says changes.
 function showQuestWay(engine) {
@@ -1342,7 +1586,9 @@ document.querySelectorAll('[data-move]').forEach((b) => {
 $('jump').onclick = () => canWalk() && world3d?.jump();
 // Map-unit radius around an area point where E installs devices even if a resident is close by
 // (enterArea lands the technician 5 units from the point, beside that room's resident).
-const INSTALL_RADIUS = 6;
+const INSTALL_RADIUS = 6,
+  // How far off a place can still be for E to go to it.
+  REACH = 13;
 function nearestArea() {
   const distance = (a) => Math.hypot(a[1] - state.player.x, a[2] - state.player.y),
     // In one of the town's buildings, anywhere on its floor will do.
@@ -1374,6 +1620,7 @@ function talk() {
   else toast('Walk up to a resident to talk.');
 }
 $('worldTalk').onclick = talk;
+$('worldWork').onclick = () => interact();
 function interact() {
   if ($('modal').open || view === 'sky') return;
   if (world3d?.indoorArea) {
@@ -1387,14 +1634,203 @@ function interact() {
     return;
   }
   const { area: near, distance, inside } = nearestArea();
-  if (distance > 13) {
-    toast('Walk closer to a room, garden bed, or installation point.');
+  if (distance > REACH) {
+    if (outInTown()) offerSpot();
+    else toast('Walk closer to a room, garden bed, or installation point.');
     return;
   }
   enterArea(near[0], { keepProject: keepCurrentProject(), stay: inside });
+  if (running && openPlace() === near[0]) {
+    toast('You’re at ' + near[0] + '. Its program is running.');
+    return;
+  }
   switchTab('inventory');
   toast('You’re at ' + near[0] + '. Choose a component to install.');
 }
+// ---- Work areas of the technician's own ------------------------------------------
+// Walking about in the town, outside its buildings.
+const outInTown = () =>
+  !!world3d?.roomForSpot && !world3d.atHome(state.player) && !world3d.placeAt(state.player);
+// Whether a work area could be put down where they are: looked at again once they have gone on, or
+// the town round them has changed.
+let roomSeen = {};
+function roomHere() {
+  const { x, y } = state.player,
+    at = [state.activeLocation, ownSpots().length, Math.round(x / 2), Math.round(y / 2)].join();
+  if (roomSeen.at !== at)
+    roomSeen = { at, free: outInTown() && !!world3d.roomForSpot(state.player) };
+  return roomSeen.free;
+}
+const ownSpots = () => (locationProfile().spots ??= []);
+// Puts the areas set up here before into a world that was just built.
+function buildOwnSpots() {
+  const built = world3d?.model.community?.ownSpots;
+  if (!built) return;
+  for (const spot of locationProfile().spots || [])
+    if (!built.some((b) => b.id === spot.id)) world3d.addSpot(spot);
+}
+// Offers to set up a controller where the technician stands.
+function offerSpot() {
+  if (ownSpots().length >= MOST_SPOTS) {
+    toast(
+      'You have set up ' + MOST_SPOTS + ' areas here, the most there can be. Remove one in Places.',
+    );
+    return;
+  }
+  const room = world3d.roomForSpot(state.player);
+  if (!room) {
+    toast('There is no room for a board here. Try a few steps away from the road and the walls.');
+    return;
+  }
+  const taken = allAreas().map((a) => a[0]);
+  modal(
+    'Set up devices here',
+    '<div class="guide"><p>This puts up a board with a controller where you are standing. Install, wire and program devices on it like anywhere else. It stays when you walk on, and its program goes on running.</p></div><form class="spot-form"><label for="spotName">Name of this area</label><input id="spotName" maxlength="' +
+      SPOT_NAME_LENGTH +
+      '" value="' +
+      esc(spotName('My work area', taken)) +
+      '" autocomplete="off"><button class="primary" id="confirmSpot">Set it up here</button></form>',
+  );
+  $('confirmSpot').onclick = (e) => {
+    e?.preventDefault?.();
+    const spot = {
+      id: 'spot-' + Date.now().toString(36),
+      name: spotName($('spotName').value, taken),
+      ...room,
+    };
+    $('modal').close();
+    ownSpots().push(spot);
+    world3d.addSpot(spot);
+    if (!free) buildFreely(spot.name);
+    enterArea(spot.name, { keepProject: true });
+    save();
+    toast(spot.name + ' is set up. Choose a component to install.');
+  };
+}
+function removeSpot(id) {
+  const spot = ownSpots().find((s) => s.id === id);
+  if (!spot) return;
+  const profile = locationProfile(),
+    here = openPlace() === spot.name;
+  if (here) stop(false);
+  profile.spots = ownSpots().filter((s) => s !== spot);
+  forgetPlace(profile, spot.name);
+  world3d?.removeSpot(id);
+  if (here) setFree(false);
+  // They stay where they are, on the ground the board stood on.
+  if (focusArea?.[0] === spot.name) {
+    world3d.leaveArea();
+    walkedIn = true;
+    view = 'world';
+    focusArea = null;
+    world3d.walkAlong();
+    showView();
+  }
+  renderMission();
+  save();
+}
+// ---- The places of the town where devices can be set up ---------------------------
+const PROGRESS_WORDS = {
+  empty: 'Nothing installed',
+  installed: 'Installed',
+  running: 'Running',
+};
+function placesList() {
+  const [px, , pz] = toWorld(state.player),
+    quests = activeMissions(),
+    row = ([name, x, y, meta]) => {
+      const [ax, , az] = toWorld({ x, y }),
+        progress = placeProgress(name),
+        there = quests.map((m, i) => i).filter((i) => quests[i].area === name),
+        passed = there.filter((i) => currentCompletions()[missionKey(i)]).length,
+        quest = !there.length
+          ? 'Free build'
+          : there.length > 1
+            ? passed + ' of ' + there.length + ' quests passed'
+            : quests[there[0]].title.replace(/^.* · /, '') + (passed ? ' · passed' : '');
+      return (
+        '<div class="place-row"><button class="quest-option" data-place="' +
+        esc(name) +
+        '"><span><i class="place-dot ' +
+        progress +
+        '"></i></span><div><strong>' +
+        esc(name) +
+        '</strong><small>' +
+        esc(quest) +
+        (world3d ? ' · ' + inMetres(Math.hypot(ax - px, az - pz)) : '') +
+        '</small></div><em>' +
+        PROGRESS_WORDS[progress] +
+        '</em></button>' +
+        (meta.ownSpot
+          ? '<button class="icon-btn" data-remove-spot="' +
+            esc(meta.ownSpot) +
+            '" aria-label="Remove ' +
+            esc(name) +
+            '" title="Remove">' +
+            icon('x') +
+            '</button>'
+          : '') +
+        '</div>'
+      );
+    },
+    away = ([, x, y]) => {
+      const [ax, , az] = toWorld({ x, y });
+      return Math.hypot(ax - px, az - pz);
+    },
+    section = (title, list, none = '') =>
+      '<h3 class="quest-section">' +
+      title +
+      '</h3>' +
+      (list.length
+        ? [...list]
+            .sort((a, b) => away(a) - away(b))
+            .map(row)
+            .join('')
+        : '<p class="places-none">' + none + '</p>'),
+    all = nativeAreas(),
+    sites = all.filter((a) => a[3]?.site && !a[3].ownSpot),
+    own = all.filter((a) => a[3]?.ownSpot),
+    others = all.filter((a) => !a[3]?.site),
+    going = all.filter((a) => placeProgress(a[0]) === 'running').length;
+  modal(
+    'Places',
+    '<div class="guide"><p>' +
+      (going
+        ? going + (going === 1 ? ' place has' : ' places have') + ' a program running. '
+        : 'No place has a program running yet. ') +
+      'Every place has its own controller. What you install there stays, and its program runs on when you leave.</p></div>' +
+      section('Work areas', sites) +
+      section(
+        'Set up by you',
+        own,
+        'Walk to an open spot in the town and press E to set up an area of your own.',
+      ) +
+      section('Buildings, homes and grounds', others),
+  );
+  document.querySelectorAll('[data-place]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        $('modal').close();
+        enterArea(b.dataset.place, { keepProject: keepCurrentProject() });
+      }),
+  );
+  document.querySelectorAll('[data-remove-spot]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        const spot = ownSpots().find((s) => s.id === b.dataset.removeSpot);
+        modal(
+          'Remove ' + spot.name + '?',
+          '<div class="guide"><p>Its board, devices, wiring and program are deleted. This cannot be undone.</p></div><div class="bench-actions"><button class="outline" id="keepSpot">Keep it</button><button class="primary" id="confirmRemoveSpot">Remove it</button></div>',
+        );
+        $('keepSpot').onclick = placesList;
+        $('confirmRemoveSpot').onclick = () => {
+          removeSpot(spot.id);
+          placesList();
+        };
+      }),
+  );
+}
+$('openPlaces').onclick = placesList;
 // Split shares the column; World or Code enlarges one side (wide screens only, see layout.css).
 function setLayout(layout) {
   giveRoom(false);
@@ -2311,17 +2747,11 @@ function installDialog(id) {
       (c.resistor ? '<br>Include a ' + esc(c.resistor) + ' resistor.' : '') +
       '</p><button class="primary" id="confirmInstall">Install here</button></div>',
   );
-  if (
-    free &&
-    (focusArea?.[3]?.regionalNeighbour ||
-      focusArea?.[3]?.civicSection ||
-      focusArea?.[3]?.recreation ||
-      focusArea?.[3]?.landmark)
-  )
-    $('installArea').value = focusArea[0];
+  if (freePlace && valid.includes(freePlace)) $('installArea').value = freePlace;
   $('confirmInstall').onclick = () => {
     const area = $('installArea').value;
-    if (nativeAreas().some((a) => a[0] === area)) enterArea(area, { keepProject: true });
+    // In free build the bench changes to the controller at that place.
+    if (isTownPlace(area) || freePlace) enterArea(area, { keepProject: true });
     if (project().devices.some((d) => d.id === id)) {
       $('modal').close();
       return;
@@ -2486,13 +2916,16 @@ function prerequisites() {
 }
 const START_TIMEOUT_MS = 15000,
   TICK_TIMEOUT_MS = 10000;
-function run() {
-  if (!canEdit('Tester')) return;
+// resumed: a program that was left running goes on, without a word.
+function run({ resumed = false } = {}) {
+  if (!resumed && !canEdit('Tester')) return;
   state.debugPaused = false;
   stop(false);
-  labState().paused = false;
-  if (speed === 0) setClockSpeed(1);
+  // Pressing Run starts a paused clock again; coming back to a running program does not.
+  labState().paused = resumed && speed === 0;
+  if (speed === 0 && !resumed) setClockSpeed(1);
   let errors = prerequisites();
+  if (errors.length && resumed) return;
   if (errors.length) {
     logs = errors.map((e) => 'Connection: ' + e);
     switchTab('wiring');
@@ -2500,6 +2933,7 @@ function run() {
     return;
   }
   running = true;
+  leaveWork(true);
   errorLine = null;
   plotSamples = [];
   plotPrinted = 0;
@@ -2519,6 +2953,7 @@ function run() {
       errorLine = data.line || null;
       renderHighlight();
       stop(false);
+      leaveWork(false);
       toast(data.message);
       updateReadings();
       return;
@@ -2589,6 +3024,7 @@ function run() {
   worker.onerror = (e) => {
     logs.push('Error: ' + e.message);
     stop(false);
+    leaveWork(false);
     updateReadings();
   };
   inFlight = true;
@@ -2613,12 +3049,19 @@ function run() {
   watchdog = setTimeout(() => {
     logs.push('Error: execution timed out.');
     stop(false);
+    leaveWork(false);
     updateReadings();
   }, START_TIMEOUT_MS);
   renderSteps();
   updateReadings();
   if (tab === 'dashboard') renderDashboard();
-  toast('Your program is running. Try changing the conditions.');
+  saveSoon();
+  if (resumed) return;
+  toast(
+    openPlace() && !activeFault
+      ? 'Your program is running. It goes on running here when you walk on.'
+      : 'Your program is running. Try changing the conditions.',
+  );
 }
 // Callers refresh the community inputs first, so state.env holds this step's readings.
 function batchOptions(count = speed) {
@@ -2662,11 +3105,13 @@ function tick() {
   watchdog = setTimeout(() => {
     logs.push('Error: execution timed out.');
     stop(false);
+    leaveWork(false);
     updateReadings();
   }, TICK_TIMEOUT_MS);
 }
 
 function stop(notify = false) {
+  leaveReadings();
   clearInterval(timer);
   clearTimeout(watchdog);
   worker?.terminate();
@@ -2688,6 +3133,8 @@ function stop(notify = false) {
   updateReadings();
   if (tab === 'dashboard') renderDashboard();
   if (notify) {
+    leaveWork(false);
+    saveSoon();
     logs.push('Stopped. Outputs reset to OFF.');
     updateReadings();
     toast('Simulation stopped. All outputs are off.');
@@ -3201,6 +3648,8 @@ function finishTests(m, ds) {
   $('xp').textContent = state.xp;
   renderSteps();
   switchTab('tests');
+  // At a place in the town the tested program is left running, and what stands there shows it.
+  if (currentPassed && !activeFault && openPlace() && ds.length) run({ resumed: true });
 }
 $('testMission').onclick = testSolution;
 function predictionForm(m) {
@@ -3470,7 +3919,11 @@ function selectMission(index) {
   changeView('world');
   save();
   renderMission();
-  toast('New quest: ' + mission().title + '. Start by installing the highlighted components.');
+  toast(
+    running
+      ? 'Back at ' + mission().area + '. Its program is still running.'
+      : 'New quest: ' + mission().title + '. Start by installing the highlighted components.',
+  );
 }
 function questList() {
   const needed = new Map(currentNeeds().map((n) => [n.index, n.reason]));
@@ -3571,16 +4024,27 @@ $('hintBtn').onclick = () => {
   $('hint').hidden = !$('hint').hidden;
 };
 // Every change to Free build goes through here so the button always names the way back.
-function setFree(on) {
+function setFree(on, place = null) {
   free = !!on;
+  freePlace = free ? place : null;
   $('freeBtn').textContent = free ? 'Back to quests' : 'Free build';
 }
-$('freeBtn').onclick = () => {
+// Free build at a place in the town, or at the home (null).
+function buildFreely(place = null) {
   stop(false);
   activeFault = null;
-  setFree(!free);
+  setFree(true, place);
+  startFreeProject();
   currentPassed = false;
   testResults = [];
+}
+$('freeBtn').onclick = () => {
+  if (free) {
+    stop(false);
+    setFree(false);
+    currentPassed = false;
+    testResults = [];
+  } else buildFreely(isTownPlace(focusArea?.[0]) ? focusArea[0] : null);
   renderMission();
   toast(free ? 'Free build unlocked: every component is available.' : 'Back to your active quest.');
 };
@@ -3752,7 +4216,7 @@ function languageGuide() {
 function help() {
   modal(
     'How to play',
-    '<div class="guide"><p>You’re the neighbourhood’s IoT technician. People ask for help, and you fix it with sensors, wires and code.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; the space bar jumps; E interacts. Balls, boxes, cones and buckets can be kicked and knocked over. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
+    '<div class="guide"><p>You’re the neighbourhood’s IoT technician. People ask for help, and you fix it with sensors, wires and code.</p><ol><li><strong>Explore in 3D:</strong> drag to orbit the camera, scroll to zoom, and click a room or garden area for a detailed view, or walk there and press E.</li><li><strong>Work anywhere in town:</strong> every place has its own controller. Open Places to find one, or walk to open ground and press E to set up your own. Programs go on running when you leave.</li><li><strong>Install:</strong> open Components and select the highlighted devices. Choose their installation point.</li><li><strong>Wire:</strong> assign GPIOs and connect power, ground, and resistors. The recommended circuit can help you get started.</li><li><strong>Program:</strong> pick Arduino C++ or MicroPython, then follow the Guide beside the editor. It explains each part of the program, checks each step as you write it, and offers hints one at a time.</li><li><strong>Run:</strong> change sunlight, motion, or moisture and watch your outputs change.</li><li><strong>Test:</strong> pass every scenario to earn XP and a badge. Failed tests show what to improve.</li></ol><p>Keyboard: WASD / arrow keys walk relative to your camera; the space bar jumps; E interacts. Balls, boxes, cones and buckets can be kicked and knocked over. Drag the world to orbit, scroll to zoom, or use the camera buttons. Follow technician gives a close camera view. On-screen arrows work on touch devices. Use Return to world to leave a detailed area.</p><button class="primary" id="guideLang">Open language guide</button></div>',
   );
   $('guideLang').onclick = () => {
     $('modal').close();
@@ -4095,7 +4559,7 @@ async function previewImport(bytes, fileName) {
   }
   const location = locationById(plan.locationId),
     target = targetProfile(plan),
-    key = plan.slot === 'free' ? 'free' : importKey(plan),
+    key = plan.slot === 'free' ? freeImportKey(plan) : importKey(plan),
     existing = target?.projects?.[key],
     occupied = !!(
       existing &&
@@ -4164,6 +4628,14 @@ function importedUnedited() {
 const importKey = (plan) =>
   (plan.difficulty === 'advanced' && plan.locationId !== 'legacy' ? 'advanced:' : '') +
   plan.missionIndex;
+// Free build made at one place in the town goes back to that place.
+const freeImportPlace = (plan) => {
+  const places = new Set(plan.devices.map((d) => d.area)),
+    [place] = places;
+  return places.size === 1 && isTownPlace(place) ? place : null;
+};
+const freeImportKey = (plan) =>
+  freeProjectKey(targetProfile(plan)?.projects || {}, freeImportPlace(plan));
 const targetProfile = (plan) =>
   plan.locationId === 'legacy' ? state : state.locationProgress[plan.locationId];
 function applyImport(plan) {
@@ -4187,7 +4659,7 @@ function applyImport(plan) {
   // If anything still fails, the game goes back to exactly where it was rather than leaving a
   // quest half replaced by the import.
   const snapshot = structuredClone(state),
-    before = { free, activeFault };
+    before = { free, freePlace, activeFault, chosen };
   try {
     state.difficulty = plan.difficulty;
     $('difficultySelect').value = state.difficulty;
@@ -4211,22 +4683,27 @@ function applyImport(plan) {
       if (here) [state.mission, state.board] = [profile.mission, plan.board];
       enterLocation(plan.locationId);
     }
-    setFree(plan.slot === 'free');
+    setFree(plan.slot === 'free', freeImportPlace(plan));
     const projects = locationProfile().projects,
-      key = free ? 'free' : missionKey();
+      key = projectKey();
     keepBackup(projects, key);
+    // Opening a work area takes up what was left there: that is what the import replaces.
+    stop(false);
+    chosen = null;
+    onBench = benchKey();
     projects[key] = imported;
     state.board = plan.board;
     state.language = plan.language;
     currentPassed = false;
     testResults = [];
+    leaveWork(false);
     renderMission();
     switchTab('code');
   } catch (e) {
     for (const key of Object.keys(state)) delete state[key];
     Object.assign(state, snapshot);
-    activeFault = before.activeFault;
-    setFree(before.free);
+    ({ activeFault, chosen } = before);
+    setFree(before.free, before.freePlace);
     currentPassed = false;
     testResults = [];
     if (!state.travelScreen) showLocation();
@@ -4275,6 +4752,9 @@ function restoreBackup(locationId, backupKey) {
     { at: new Date().toISOString(), type: 'restore', from: backupKey },
   ];
   trimEvidence(lab);
+  // Where the replaced version was running, the restored one waits to be run.
+  for (const left of Object.values(profile.standing || {}))
+    if (String(left.key) === key) left.running = false;
   currentPassed = false;
   testResults = [];
   if (!state.travelScreen) renderMission();
@@ -5077,7 +5557,13 @@ function showLocation() {
   $('adventureScreen').hidden = false;
   const location = currentLocation();
   endVisit();
+  // Another town, with other work standing in it.
+  placed = [];
+  townWorker?.terminate();
+  townWorker = null;
+  onBench = null;
   world3d?.setRegion(state.activeLocation);
+  buildOwnSpots();
   setCommunityDensity();
   for (let i = 0; i < areas.length; i++) {
     const base = baseAreas[i],
@@ -5117,8 +5603,9 @@ async function enterLocation(id, weather = null, { anyway = false } = {}) {
     );
     return;
   }
-  save();
   stop(false);
+  putBackChosen();
+  save();
   weatherRevision++;
   weatherLoading = false;
   setFree(false);
@@ -5149,8 +5636,9 @@ async function enterLocation(id, weather = null, { anyway = false } = {}) {
   } else await refreshWeather();
 }
 function resumeLegacy() {
-  save();
   stop(false);
+  putBackChosen();
+  save();
   setFree(false);
   activeFault = null;
   state.activeLocation = 'legacy';
@@ -5168,6 +5656,8 @@ setInterval(() => {
   if (state.travelScreen) return;
   if (running) tick();
   else advanceWorld();
+  tickTown();
+  showWork();
   updateClockLabel();
 }, TICK_MS);
 setInterval(() => {
@@ -5201,16 +5691,32 @@ function projectWorldLabels(engine) {
   if (cardFor && !engine.inspecting) hideDevice();
   showQuestWay(engine);
   if (view !== 'sky' && !$('modal').open) {
-    const near = talkTarget(engine);
+    const near = talkTarget(engine),
+      place = nearestArea();
+    const atPlace = place.distance <= INSTALL_RADIUS,
+      // Out in the town: a work area to start at, or open ground to make one on.
+      work =
+        near || view !== 'world' || !engine.follow
+          ? ''
+          : atPlace && place.area[3]?.site
+            ? 'Work at ' + place.area[0]
+            : place.distance > REACH && roomHere()
+              ? 'Set up devices here'
+              : '';
     const tip = near
       ? 'Press E to talk to ' + near.name
-      : view === 'detail' || nearestArea().distance <= INSTALL_RADIUS
+      : (view === 'detail' || atPlace) && !work
         ? 'Press E to install devices here'
         : view === 'landscape'
           ? landscapeTip()
           : 'Drag to orbit · scroll to zoom';
     // Runs every frame: only touch the DOM when the tip actually changes.
     if ($('worldTip').textContent !== tip) $('worldTip').textContent = tip;
+    if (workOffered !== work) {
+      workOffered = work;
+      $('worldWorkName').textContent = work;
+      $('worldWork').hidden = !work;
+    }
     // At an install point E installs, so offer talking to the resident standing there as well.
     const resident = near ? null : nearbyResident(engine),
       talkLabel = resident ? 'Talk to ' + resident.name + ' (T)' : '';
@@ -5284,7 +5790,9 @@ function projectWorldLabels(engine) {
         essential: !!el.classList?.contains('community-building-target'),
       });
   };
-  const [walkerX, , walkerZ] = toWorld(state.player);
+  const [walkerX, , walkerZ] = toWorld(state.player),
+    // At a work area the picture is for what stands there, so the other places are only dots.
+    atSite = view === 'detail' && !!focusArea?.[3]?.site;
   for (const el of document.querySelectorAll('[data-area]')) {
     const a = allAreas().find((a) => a[0] === el.dataset.area);
     const p = toWorld({ x: a[1], y: a[2] });
@@ -5299,17 +5807,26 @@ function projectWorldLabels(engine) {
     if (
       far ||
       a[3]?.civicSection ||
-      (engine.communityView && a[3]?.communityType) ||
+      (engine.communityView && a[3]?.communityType && !a[3].site) ||
+      (atSite && a[0] === focusArea[0]) ||
       a[3]?.landmark
     )
       el.style.visibility = 'hidden';
     else
       // Close up every room is named; from further off, the quest's and the one pointed at.
-      place(el, p, !engine.communityView ? 0 : a[0] === mission().area ? 1.2 : 2, {
-        maxDisplacement: engine.communityView ? 48 : undefined,
-        nudge: engine.communityView ? undefined : 40,
-        quiet: ['world', 'landscape'].includes(view) && a[0] !== mission().area ? 'pointed' : false,
-      });
+      place(
+        el,
+        p,
+        !engine.communityView ? 0 : a[0] === mission().area ? 1.2 : a[3]?.site ? 2.5 : 2,
+        {
+          maxDisplacement: engine.communityView ? 48 : undefined,
+          nudge: engine.communityView ? undefined : 40,
+          quiet:
+            (atSite || ['world', 'landscape'].includes(view)) && a[0] !== mission().area
+              ? 'pointed'
+              : false,
+        },
+      );
   }
   const targets = [...(world3d?.deviceObjects || [])];
   if (world3d?.wiring)
@@ -5527,7 +6044,7 @@ $('world').addEventListener?.('pointermove', (e) => {
 });
 $('world').addEventListener?.('pointerleave', () => (worldPointer = null));
 function worldControlBoxes(engine) {
-  const key = [engine.width, engine.height, state.layout, view, questWayShape].join();
+  const key = [engine.width, engine.height, state.layout, view, questWayShape, workOffered].join();
   if (controlBoxes?.key === key) return controlBoxes;
   const rect = engine.canvas?.getBoundingClientRect?.();
   const blocked = rect
@@ -5535,6 +6052,7 @@ function worldControlBoxes(engine) {
         '.camera-bar',
         '.quest-locator',
         '.quest-way',
+        '.world-work',
         '.device-card',
         '.return-btn',
         '.map-tools',
@@ -5585,6 +6103,8 @@ function startWorld(createRenderer) {
         areas: allAreas(),
         running,
         board: state.board,
+        placed,
+        placeProgress,
         communityMission: isNativeCommunityProject(),
         locationId: state.activeLocation,
         visible: !state.travelScreen,
@@ -5622,6 +6142,9 @@ function startWorld(createRenderer) {
       if (createRenderer) fetchPeopleAhead();
     }
     $('world').classList.add('is-3d');
+    buildOwnSpots();
+    syncTown();
+    renderAreas();
     renderSectionResidents();
     state.player = world3d.findFree(state.player);
     setMapView();

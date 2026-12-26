@@ -192,12 +192,17 @@ test('every city’s landmark can be worked on, with quests and a keeper of its 
   assert.equal(names.size, locations.length, 'no two cities share one');
 });
 
-test('landmark quests come after every other, so saved progress keeps its place', () => {
-  // Quests written in the Quest Editor come last of all.
-  const builtIn = missions.filter((m) => !m.authored),
-    first = builtIn.findIndex((m) => m.landmarkQuest);
-  assert.equal(first, builtIn.length - landmarkQuests.length);
-  assert.ok(builtIn.slice(first).every((m) => m.landmarkQuest));
+test('newer quests come after every older one, so saved progress keeps its place', () => {
+  // The landmark's, then those of the work areas. Quests written in the Quest Editor come last.
+  const kinds = missions.map((m) =>
+    m.authored ? 'authored' : m.siteQuest ? 'site' : m.landmarkQuest ? 'landmark' : 'older',
+  );
+  assert.deepEqual(
+    kinds,
+    ['older', 'landmark', 'site', 'authored'].flatMap((kind) => kinds.filter((k) => k === kind)),
+  );
+  assert.equal(kinds.indexOf('landmark'), 153);
+  assert.equal(kinds.indexOf('site'), 153 + landmarkQuests.length);
 });
 
 test('words given to a landmark quest in the Quest Editor stay in every city', () => {

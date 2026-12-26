@@ -219,20 +219,20 @@ export function mountDevices(devices, model, floorAt = (x, z) => model.floorHeig
       if (reachX > reach || reachZ > reach) continue;
       near.push({ m, box: extent(m) });
     }
+    const room = model.rooms.find(
+        (r) => Math.abs(x - r[1]) <= roomHalf(r)[0] && Math.abs(z - r[2]) <= roomHalf(r)[1],
+      ),
+      // Things that stand by themselves look the way their work area does.
+      front = room?.[3]?.facing || 0;
     if (wants === 'wall' || wants === 'soil') {
-      const room = model.rooms.find(
-          (r) => Math.abs(x - r[1]) <= roomHalf(r)[0] && Math.abs(z - r[2]) <= roomHalf(r)[1],
-        ),
-        place =
-          wants === 'soil'
-            ? bedPlace(spot, near, taken)
-            : wallPlaces(spot, near, room, taken, half);
+      const place =
+        wants === 'soil' ? bedPlace(spot, near, taken) : wallPlaces(spot, near, room, taken, half);
       if (place) return put(wants, place);
       if (wants === 'soil') return put('pot', { x, y: floor, z });
     }
     const at = floorPlace(spot, near, wants === 'floor' ? half : 0.12);
-    if (wants === 'floor') return put('floor', { ...at, y: floor });
-    if (wants === 'mast') return put('mast', { ...at, y: floor + MAST, facing: 0 });
-    return put('post', { ...at, y: floor + POST, facing: 0 });
+    if (wants === 'floor') return put('floor', { ...at, y: floor, facing: at.facing + front });
+    if (wants === 'mast') return put('mast', { ...at, y: floor + MAST, facing: front });
+    return put('post', { ...at, y: floor + POST, facing: front });
   });
 }

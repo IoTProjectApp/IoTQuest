@@ -33,7 +33,7 @@ class Studio:
         return retarget(os.path.join(self.recordings, name + '.bvh'), self.body, start, end)
 
     # ---- Kinds of clip ----------------------------------------------------------------------
-    def walk(self, name, shortest, longest, start=0, end=None, blend=8, arms=0.0, **grip):
+    def walk(self, name, shortest, longest, start=0, end=None, blend=8, arms=0.0, swing=None, **grip):
         """One or two whole strides, walked on the spot."""
         clip = C.onward(self.take(name, start, end))
         level(clip)
@@ -43,27 +43,35 @@ class Studio:
         C.in_place(out, travel)
         if arms:
             closer(out, arms)
+        if swing:
+            C.hang(out, upper=-9, elbow=22, palm=10, swing=swing, give=0.6, face=0)
+        # Eyes on the way ahead, a few steps in front of the feet.
+        C.poise(out, turn=0.45, nod=0.4, tilt=0.35, widest=0.25, look=-0.05, face=0)
         C.hands(out, **grip)
         out.stride, out.off, out.travel = float(np.hypot(travel[0], travel[2])), off, travel[[0, 2]]
         return out
 
-    def stand(self, name, start, end, shortest, longest, blend=20, begin=None, arms=(0, 0), **grip):
-        """Something done standing in one place, over and over."""
+    def stand(self, name, start, end, shortest, longest, blend=20, begin=None, arms=(0, 0), turns=1, **grip):
+        """Something done standing in one place, over and over. (turns: how much of the body's turning
+        from side to side to keep.)"""
         clip = self.take(name, start, end)
         C.ahead(clip)
+        if turns < 1:
+            towards(clip, turns)
         C.plant(clip)
         C.upright(clip)
         off, a, b = C.best_loop(clip, shortest, longest, begin, blend, still=True)
         out, _ = C.close(clip, a, b, blend)
         feet_together(out)
         closer(out, *arms)
+        C.poise(C.hang(out))
         C.hands(out, **grip)
         out.off = off
         return out
 
     def once(self, name, start, end, over=10, settle=None, **grip):
         """Something done once, from standing to standing."""
-        clip = C.upright(C.plant(C.ahead(self.take(name, start, end), over)))
+        clip = C.poise(C.hang(C.upright(C.plant(C.ahead(self.take(name, start, end), over)))))
         C.hands(clip, **grip)
         return clip
 
@@ -92,6 +100,32 @@ def closer(clip, angle, fore=0.0):
             turn = q_mul(q_mul(chest, q_axis(Z, np.full(len(clip), -sign * by))), q_inv(chest))
             for bone in bones:
                 clip.turns[:, I[side + bone]] = q_mul(turn, clip.turns[:, I[side + bone]])
+
+
+def towards(clip, k):
+    """Keeps someone turned to whoever is in front of them: k of the turning they did."""
+    yaw = C.smooth(np.unwrap(clip.heading())[:, None], 8)[:, 0]
+    turn = q_axis(Y, -(1 - k) * (yaw - np.median(yaw)))
+    middle = clip.places()[:, [I['LeftFoot'], I['RightFoot']]].mean(1) * [1, 0, 1]
+    clip.hips = middle + q_turn(turn, clip.hips - middle)
+    clip.turns = np.stack([q_mul(turn, clip.turns[:, i]) for i in range(len(NAMES))], 1)
+
+
+def akimbo(clip):
+    """Hands on the hips: the recorded ones hover beside them."""
+    n = len(clip)
+    at = q_axis(Y, C.smooth(np.unwrap(clip.heading())[:, None], 6)[:, 0])
+    way = lambda v: q_turn(at, np.broadcast_to(np.asarray(v, float), (n, 3)))
+    for side, sign in (('Left', 1), ('Right', -1)):
+        reach(clip, side, clip.hips + way([sign * 0.2, 0.065, -0.02]), way([sign, 0, -0.55]))
+        # The palm on the hip, the fingers round to the front.
+        y, inward = way([-sign * 0.12, -0.5, 0.86]), way([-sign, 0, 0])
+        y = y / np.linalg.norm(y, axis=1, keepdims=True)
+        x = np.cross(y, inward)
+        x /= np.linalg.norm(x, axis=1, keepdims=True)
+        clip.turns[:, I[side + 'Hand']] = C.q_mat_columns(x, y, np.cross(x, y))
+    C.hands(clip, 0.8, 0.8, life=0.1)
+    return clip
 
 
 def branch(clip, bone, turn):
@@ -253,10 +287,10 @@ def everything(studio):
     once = lambda name, clip: made.__setitem__(name, (clip, False))
 
     # Walking and running.
-    loop('Walking', s.walk('35_28', 1.9, 2.4, blend=8, arms=0.05))
-    loop('WalkingEasy', s.walk('104_19', 1.9, 2.5, 1.6, 5.4, blend=8, arms=0.04))
-    loop('FemaleWalk', s.walk('82_13', 1.8, 2.3, 0, 2.9, blend=8, arms=0.03))
-    loop('FemaleWalkEasy', s.walk('82_11', 1.9, 2.5, 1.9, 4.9, blend=8, arms=0.03))
+    loop('Walking', s.walk('35_28', 1.9, 2.4, blend=8, arms=0.05, swing=34))
+    loop('WalkingEasy', s.walk('104_19', 1.9, 2.5, 1.6, 5.4, blend=8, arms=0.04, swing=32))
+    loop('FemaleWalk', s.walk('82_13', 1.8, 2.3, 0, 2.9, blend=8, arms=0.03, swing=36))
+    loop('FemaleWalkEasy', s.walk('82_11', 1.9, 2.5, 1.9, 4.9, blend=8, arms=0.03, swing=28))
     loop('Jogging', s.walk('35_17', 0.62, 0.8, blend=5, left=1.9, right=1.9))
 
     # Standing. People stand most of the time, so this is a quiet moment of a real conversation:
@@ -266,10 +300,10 @@ def everything(studio):
     loop('IdleLook', s.stand('77_02', 0, None, 6.0, 7.4, blend=24, arms=(0.05, 0.07)))
     loop('IdleShift', s.stand('113_21', 0, None, 8.0, 10.6, blend=24, arms=(0.04, 0)))
     loop('IdleArms', s.stand('111_28', 7.5, None, 4.5, 7.6, blend=20))
-    loop('Waiting', s.stand('40_10', 15, 30, 5.0, 12.0, blend=24))
+    loop('Waiting', akimbo(s.stand('40_10', 39, 45, 3.6, 5.4, blend=20, turns=0.5)))
 
     # With other people.
-    loop('Talking', calm(s.stand('19_08', 0.8, None, 9.0, 15.5, blend=20, life=0.4), idle, 0.5))
+    loop('Talking', calm(s.stand('19_08', 0.8, None, 9.0, 15.5, blend=20, life=0.4, turns=0.3), idle, 0.5))
     loop('TalkingAsk', s.stand('18_08', 9.6, None, 4.0, 7.4, blend=16, life=0.4))
     loop('Listening', nodding(idle))
     once('Wave', over(waving(s), idle))
@@ -363,7 +397,7 @@ def sitting(s):
     clip = s.take('113_15', 3.6, 5.4)
     C.ahead(clip)
     n = round(6 * FPS)
-    clip = held(clip, 20, n)
+    clip = C.poise(held(clip, 20, n))
     t = np.arange(n) / n * 2 * np.pi
     side = body_axis(clip, X)
     feet = clip.places()
@@ -388,7 +422,7 @@ def dribble(s):
     game's ball does): the hand is at its highest at the start."""
     base = C.plant(C.ahead(s.take('06_02', 0, 1.3)))
     n = round(2 * np.pi / 3.5 * FPS)
-    clip = held(base, 6, n)
+    clip = C.poise(held(base, 6, n), look=-0.12)
     t = np.arange(n) / n * 4 * np.pi
     side = body_axis(clip, X)
     up = 0.5 + 0.5 * np.cos(t)
@@ -420,6 +454,7 @@ def squat(s):
     b = low[1] + int(np.argmax(y[low[1] : low[2]])) if len(low) > 2 else low[1] + (low[1] - a)
     out, _ = C.close(clip, a, b, 8)
     feet_together(out)
+    C.poise(out, look=-0.06)
     C.hands(out, 0.4, 0.4)
     return out
 

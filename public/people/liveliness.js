@@ -30,6 +30,10 @@ const EASY = ['Idle', 'Idle', 'IdleShift', 'Idle', 'IdleLook', 'Idle', 'Idle', '
   // With something in their hands.
   LADEN = ['Idle', 'Idle', 'IdleShift'];
 export const STANDING = { easy: EASY, waiting: WAITING, laden: LADEN };
+// How long the technician stands (seconds) before they bring their tablet up to read.
+export const STOOD = 0.8;
+// How near the camera (metres) bodies move by physics as well as by their clips (three-body.js).
+export const PHYSICAL = 15;
 // Which clip someone is standing in, and how far into it, at time t (seconds).
 export function standing(key, t, kind = 'easy') {
   const list = STANDING[kind],

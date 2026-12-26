@@ -5,6 +5,15 @@ import { prepareWorldMaterials, worldSunlight } from './world-materials.js';
 import { WebGLWorldRenderer, color } from './world-renderer-webgl.js';
 import { updateCommunityWorld, STREET_LIGHT_LEVEL } from './community-world.js';
 import { landmarkLevels, updateLandmarkCourt } from './landmark-court.js';
+import {
+  addOwnSpot,
+  clearView,
+  removeOwnSpot,
+  siteLamps,
+  spotRoom,
+  updateIotSites,
+} from './iot-sites.js';
+import { siteNamed } from './iot-site-list.js';
 import { COURT } from './landmark-places.js';
 import { updateLandscape } from './landscape.js';
 import { drivewayHeight } from './home-driveway.js';
@@ -14,14 +23,14 @@ import { castingFor, wornBy } from '../people/townsfolk.js';
 import { GivingWay, TechnicianBody } from './technician-body.js';
 import { WalkGround } from './walk-ground.js';
 import { scatterLoose } from './loose-spots.js';
-import { knownModel } from '../people/character-models.js';
+import { isWomansBody, knownModel } from '../people/character-models.js';
 import { CLIPS } from '../people/character-clips.js';
 import { settingsFor, dressed, knownClip } from '../people/character-settings.js';
 import { Reactions, conditionsFrom } from '../people/character-reactions.js';
 import { strideScale } from '../people/character-appearance.js';
 import { legsOf } from '../people/character-models.js';
 import { Gait } from '../people/gait.js';
-import { hash, standing } from '../people/liveliness.js';
+import { hash, PHYSICAL, standing, STOOD } from '../people/liveliness.js';
 import { Company, faceOf } from '../people/company.js';
 import { technicianLook } from '../people/character-outfits.js';
 import { bodyOf, buildDevice, mountDevices } from './device-objects.js';
@@ -79,12 +88,12 @@ const walkOf = (key, woman, set) =>
 const legsFor = (look) => legsOf(look.model) * strideScale(look.appearance);
 // Someone's clips as they move (gait.js): stepping at the pace they go, blended into standing as
 // they stop. A walk set in the Character Editor that has no stride plays as a loop instead.
-function movingClips(gait, still, loop, { walk, run }, moved, dt, legs) {
+function movingClips(gait, still, loop, { walk, run }, moved, dt, legs, stretch) {
   if (!CLIPS[walk]?.stride) {
     const { pace } = gait.update(moved, dt, { walk: 'Walking', legs });
     return { pace, reach: 1, clips: blend([{ ...loop(walk), weight: 1 }], still, pace) };
   }
-  const { clips, pace, reach, planted } = gait.update(moved, dt, { walk, run, legs });
+  const { clips, pace, reach, planted } = gait.update(moved, dt, { walk, run, legs, stretch });
   return { pace, reach, planted, clips: blend(clips, still, pace) };
 }
 const blend = (moving, still, pace) =>
@@ -100,6 +109,8 @@ const ONTO = [
   [0, 0.2],
   [0, -0.2],
 ];
+// Whose feet leave the ground of themselves.
+const LEAPING = /^(basketball|football|child):/;
 // The devices that blow at the curtains.
 const BLOWERS = ['fan', 'ac'];
 // Most simulated seconds one frame advances the community; 360× at 60 fps is about 6 s.
@@ -144,6 +155,8 @@ export class World3D {
     this.overview = true;
     this.deviceObjects = [];
     this.deviceSignature = '';
+    // Work standing at other places in the town, by the place's name (syncPlaced).
+    this.placed = new Map();
     this.fanAngle = 0;
     this.results = new LivingResults();
     this.walkPhase = 0;
@@ -437,7 +450,8 @@ export class World3D {
                 police: 24,
                 fire: 24,
                 landmark: LANDMARK_VIEW.distance,
-              }[focus?.[3]?.communityType] || 11
+              }[focus?.[3]?.communityType] ||
+              (focus?.[3]?.ownSpot ? 7 : focus?.[3]?.site ? 9.5 : 11)
             : 25) /
         (view === 'landscape'
           ? Math.max(0.6, zoom)
@@ -448,6 +462,13 @@ export class World3D {
       5,
       view === 'landscape' ? (this.model.farm ? 110 : 90) : 55,
     );
+    // A work area is seen from its front, wherever it faces.
+    if (view === 'detail' && focus?.[3]?.site) {
+      const { facing } = focus[3];
+      this.pitch = 0.5;
+      this.target[1] = this.ground.height(this.target[0], this.target[2]) + 1.05;
+      this.yaw = facing + clearView(this.ground, this.target, facing, this.distance, this.pitch);
+    }
     if (view === 'landscape' && this.realm && !focus) this.viewRealm(zoom);
     // The building fills the view beyond the technician; after that the player turns the camera.
     if (this.atLandmark === 'arriving') {
@@ -605,6 +626,7 @@ export class World3D {
     this.streetLightPools = null;
     this.deviceSignature = '';
     this.deviceObjects = [];
+    this.placed.clear();
     this.lastPlayer = null;
   }
   showCommunity() {
@@ -706,6 +728,29 @@ export class World3D {
       )?.name ||
       null
     );
+  }
+  // Whether anybody, the technician too, is about at a place in the town.
+  someoneAt(name, reach = 4.5) {
+    const { community } = this.model,
+      area = community.areas.find((a) => a[0] === name);
+    if (!area) return false;
+    const [x, , z] = toWorld({ x: area[1], y: area[2] }),
+      { sim, origin } = community,
+      near = (p) => !!p && Math.hypot(p.x + origin.x - x, p.z + origin.z - z) < reach;
+    return near(sim.technician) || sim.people.some(near);
+  }
+  // Where the technician could put down a work area of their own, or null: out in the town, on
+  // open, level ground.
+  roomForSpot(player) {
+    const [x, , z] = toWorld(player);
+    if (atHome(x, z) || this.placeAt(player)) return null;
+    return spotRoom(this.model, this.ground, x, z);
+  }
+  addSpot(spot) {
+    return addOwnSpot(this.model, spot);
+  }
+  removeSpot(id) {
+    return removeOwnSpot(this.model, id);
   }
   // The town as somewhere to walk about in (walk-ground.js), read again when something solid has
   // been put down or taken away.
@@ -871,7 +916,7 @@ export class World3D {
     this.deviceSignature = signature;
     const { model } = this,
       floorAt = (x, z) => this.ground.height(x, z),
-      kept = model.objects.filter((o) => !o.device);
+      kept = model.objects.filter((o) => !o.device || o.placed);
     model.objects.splice(0, model.objects.length, ...kept);
     this.deviceObjects = [];
     this.wiring = null;
@@ -882,26 +927,94 @@ export class World3D {
     )
       this.leaveDevice();
     if (!state.devices.length) return;
-    const { spots, mounts } = this.devicePlaces(state, floorAt);
-    state.devices.forEach((d, i) => {
-      const { x, z } = spots[i],
-        from = model.objects.length,
-        record = buildDevice(model, { device: d, x, z, parts: [] }, mounts[i]);
-      record.meshes = model.objects.slice(from);
-      this.deviceObjects.push(record);
-      if (['pump', 'valve', 'valve2'].includes(d.id)) this.addSpray(record);
-    });
-    const board = state.board || 'ESP32',
-      states = wireStates(state.devices, board);
-    this.deviceObjects.forEach((record, i) => (record.wires = states[i]));
-    this.wiring = buildWiring(model, this.deviceObjects, states, board, mounts.at(-1), floorAt);
+    const places = this.devicePlaces(state, floorAt, this.places);
+    this.places = places;
+    ({ records: this.deviceObjects, wiring: this.wiring } = this.putUp(state, places, floorAt));
+  }
+  // Puts devices up in the world, with their controller and the cables between them.
+  putUp({ devices, board = 'ESP32' }, { spots, mounts }, floorAt) {
+    const { model } = this,
+      states = wireStates(devices, board),
+      records = devices.map((d, i) => {
+        const { x, z } = spots[i],
+          from = model.objects.length,
+          record = buildDevice(model, { device: d, x, z, parts: [] }, mounts[i]);
+        record.meshes = model.objects.slice(from);
+        record.wires = states[i];
+        // What it moves: the home's own things, or those of the place it is at.
+        record.atHome = !model.rooms.some((r) => r[0] === d.area && r[3]?.community);
+        // At a work area the water comes out of what stands there.
+        if (['pump', 'valve', 'valve2'].includes(d.id) && !siteNamed(d.area)) this.addSpray(record);
+        return record;
+      });
+    return {
+      records,
+      wiring: buildWiring(model, records, states, board, mounts.at(-1), floorAt),
+    };
+  }
+  // The work left standing at other places in the town (game/town-work.js), each with a controller
+  // of its own.
+  syncPlaced(state) {
+    const { model } = this,
+      floorAt = (x, z) => this.ground.height(x, z),
+      wanted = new Map((state.placed || []).map((work) => [work.place, work]));
+    for (const [place, work] of wanted)
+      work.signature ??= JSON.stringify([
+        work.board,
+        work.devices.map((d) => [d.id, d.pin, d.power, d.ground, d.resistorConnected]),
+      ]);
+    let gone = false;
+    for (const [place, set] of this.placed) {
+      const work = wanted.get(place);
+      if (work && work.signature === set.signature && set.upgrades === this.upgradeSignature) {
+        set.work = work;
+        continue;
+      }
+      this.placed.delete(place);
+      for (const mesh of set.meshes) mesh.gone = true;
+      gone = true;
+    }
+    if (gone) {
+      const kept = model.objects.filter((o) => !o.gone);
+      model.objects.splice(0, model.objects.length, ...kept);
+    }
+    for (const [place, work] of wanted) {
+      if (this.placed.has(place)) continue;
+      const from = model.objects.length,
+        set = this.putUp(
+          work,
+          this.devicePlaces({ ...work, areas: state.areas }, floorAt, null),
+          floorAt,
+        );
+      set.meshes = model.objects.slice(from);
+      for (const mesh of set.meshes) mesh.placed = place;
+      this.placed.set(place, {
+        ...set,
+        work,
+        signature: work.signature,
+        upgrades: this.upgradeSignature,
+      });
+    }
+  }
+  // The town as all its controllers together see it: the devices of every place, with pins that
+  // are told apart, and what they are doing.
+  townState(state) {
+    const placed = state.placed || [];
+    if (!placed.length) return state;
+    return {
+      ...state,
+      devices: [...state.devices, ...placed.flatMap((work) => work.shared)],
+      outputs: Object.assign({}, state.outputs, ...placed.map((work) => work.sharedOutputs)),
+      running: state.running || placed.some((work) => work.running),
+      communityMission: state.communityMission || placed.some((work) => work.streets),
+    };
   }
   // Where the devices go, and last the controller: a place on the floor for each, and what it hangs
   // on or stands on there. Kept while only the wiring changes, for finding places takes a while.
-  devicePlaces(state, floorAt) {
+  devicePlaces(state, floorAt, last) {
     const { model } = this,
       key = JSON.stringify([this.upgradeSignature, state.devices.map((d) => [d.id, d.area])]);
-    if (this.places?.key === key && this.places.model === model) return this.places;
+    if (last?.key === key && last.model === model) return last;
     // The controller finds its place last, where most of the devices are.
     const count = (area) => state.devices.filter((d) => d.area === area).length,
       controller = {
@@ -925,7 +1038,7 @@ export class World3D {
         model,
         floorAt,
       );
-    return (this.places = { key, model, spots, mounts });
+    return { key, model, spots, mounts };
   }
   // The water a pump or a valve lets out over the beds, as drops.
   addSpray(record) {
@@ -998,9 +1111,13 @@ export class World3D {
     // Rebuilt every frame by whatever animates people (judo-characters.js), when the renderer
     // draws rigged characters; otherwise only the stand-in figures are animated.
     this.model.characters = this.renderer.drawsCharacters ? [] : null;
-    updateCommunityWorld(this.model, state, simDelta);
+    const town = this.townState(state);
+    updateCommunityWorld(this.model, town, simDelta);
+    // The technician goes where the player walks them, whether or not the town's clock runs: the
+    // time that is theirs never stands still.
+    const theirs = Math.min(0.1, Math.max(0, dt || 0));
     if (state.paused) dt = 0;
-    const realDt = Math.min(0.1, Math.max(0, dt || 0));
+    const realDt = state.paused ? 0 : theirs;
     if (!state.paused && !state.reduced) this.visualClock += realDt;
     t =
       state.simClockMs !== undefined
@@ -1008,25 +1125,30 @@ export class World3D {
         : this.visualClock * (state.speed || 1);
     this.syncUpgrades(state);
     this.syncDevices(state);
+    this.syncPlaced(state);
     const { env, outputs, player, reduced, color: toolColor, appearance } = state;
     // Bodies have weight only while time runs, and not with reduced motion.
-    const alive = realDt > 0 && !reduced;
+    const alive = realDt > 0 && !reduced,
+      lively = theirs > 0 && !reduced;
     this.step = reduced ? undefined : realDt;
+    this.technicianStep = reduced ? undefined : theirs;
+    // How many times faster than life the town goes: its people's legs keep up with it.
+    this.rush = Math.max(1, state.speed || 1);
     const p = toWorld(player),
       moved = this.lastPlayer
         ? Math.hypot(p[0] - this.lastPlayer[0], p[2] - this.lastPlayer[2])
         : 0;
     if (moved > 0.001) {
       this.goingTo = Math.atan2(p[0] - this.lastPlayer[0], p[2] - this.lastPlayer[2]);
-      if (!reduced) this.walkPhase += dt * 14;
+      this.walkPhase += theirs * 14;
     }
     // They come round to the way they are going rather than snapping to it.
     if (this.goingTo !== undefined) {
       const off = this.goingTo - this.heading;
       this.heading +=
-        Math.atan2(Math.sin(off), Math.cos(off)) * (alive ? 1 - Math.exp(-realDt * 13) : 1);
+        Math.atan2(Math.sin(off), Math.cos(off)) * (lively ? 1 - Math.exp(-theirs * 13) : 1);
     }
-    const height = this.body.rise(this.body.stand(this.ground, p[0], p[2]), realDt, moved, !alive),
+    const height = this.body.rise(this.body.stand(this.ground, p[0], p[2]), theirs, moved, !lively),
       who = { x: p[0], y: height, z: p[2], r: 0.27, vx: 0, vz: 0 };
     if (alive && moved < 1) {
       who.vx = this.lastPlayer ? (p[0] - this.lastPlayer[0]) / realDt : 0;
@@ -1034,8 +1156,8 @@ export class World3D {
     }
     this.who = who;
     // Drivers see them on the road (community-sim.js), the next time the traffic moves on.
-    const town = this.model.community;
-    town.sim.technician = { x: p[0] - town.origin.x, z: p[2] - town.origin.z };
+    const { sim: streets, origin: middle } = this.model.community;
+    streets.technician = { x: p[0] - middle.x, z: p[2] - middle.z };
     const { hit, landed } = this.body.events();
     this.lastPlayer = [...p];
     const motion = env.motion && !reduced;
@@ -1051,7 +1173,7 @@ export class World3D {
         ax = p[0];
         az = p[2];
         angle = this.heading;
-        phase = moved > 0.001 && !reduced ? this.walkPhase : 0;
+        phase = moved > 0.001 ? this.walkPhase : 0;
       } else if (state.talkingNpc === actor.id) {
         // A resident stops walking and turns towards the technician during chat.
         if (!actor.talkPosition) {
@@ -1112,16 +1234,28 @@ export class World3D {
       let bump = null;
       if (actor.id !== 'player' && !actor.judoka && alive)
         ({ x: ax, z: az, bump } = this.makeWay(actor.id, ax, az));
-      const floor = actor.id === 'player' ? height : this.floorAt(ax, az);
+      const floor =
+        actor.id === 'player' ? height : this.footing(actor, ax, az, this.floorAt(ax, az));
       const skin = appearance === '👩🏽‍🔧' ? '#b78968' : appearance === '👨🏻‍🔧' ? '#e0b992' : '#cba885';
       // The household is only seen when visiting the technician or talking to them.
       const away = isHousehold(actor.id) && !actor.present && state.talkingNpc !== actor.id;
       if (this.model.characters && !actor.judoka && !away)
         this.model.characters.push({
-          ...this.residentCharacter(actor, ax, az, angle, floor, t, realDt, names, state),
+          ...this.residentCharacter(
+            actor,
+            ax,
+            az,
+            angle,
+            floor,
+            t,
+            actor.id === 'player' ? theirs : realDt,
+            names,
+            state,
+          ),
           ...(bump && { knock: [bump.x, bump.z] }),
           ...(actor.id === 'player' && {
             airborne: this.body.airborne,
+            step: this.technicianStep,
             ...(hit && { knock: [-hit.x * 0.75, -hit.z * 0.75] }),
             ...(landed > 0.8 && { landed }),
           }),
@@ -1176,51 +1310,73 @@ export class World3D {
     let gate = 0,
       blinds = 0;
     this.breezes = [];
-    for (const record of this.deviceObjects) {
-      const d = record.device,
-        s = deviceState(d, outputs, env, state.outputScales);
-      const live = !!record.wires?.ok;
-      glow(record.face, s.on ? 0.9 : live ? 0.45 : 0, s.on ? '#ffb23a' : '#5fd38a', '#59646a');
-      for (const update of record.updates)
-        update({
-          s,
-          env,
-          t: this.visualClock,
-          dt: state.paused ? 0 : realDt,
-          live,
-          reduced,
-          sensing: true,
-          fanAngle: this.fanAngle,
-          colour: d.id === 'rgb' ? toolColor : null,
-        });
-      for (const part of record.parts)
-        if (part.droplet !== undefined) {
-          const cycle = reduced ? 0.5 : (t * 1.7 + part.droplet * 0.13) % 1;
-          part.pos[1] = record.sprayFloor + 0.55 + Math.sin(cycle * Math.PI) * 0.7;
-          part.opacity = s.flow ? 0.75 : 0;
-        }
-      // The landmark has a gate of its own.
-      if (d.id === 'gate' && d.area !== this.model.landmark?.name) gate = s.angle;
-      if (d.id === 'servo') blinds = s.angle;
-      if (BLOWERS.includes(d.id) && s.on)
-        this.breezes.push({ pos: record.focus, level: s.brightness * (d.id === 'ac' ? 0.6 : 1) });
+    // The devices on the bench, and those of the work left standing at other places.
+    const states = [],
+      sets = [
+        {
+          records: this.deviceObjects,
+          wiring: this.wiring,
+          work: { outputs, scales: state.outputScales, running: state.running },
+        },
+        ...this.placed.values(),
+      ];
+    for (const { records, wiring, work } of sets) {
+      const readings = { ...env, ...work.env },
+        stateOf = (d) => deviceState(d, work.outputs, readings, work.scales);
+      for (const record of records) {
+        const d = record.device,
+          s = stateOf(d);
+        states.push({ device: d, state: s, env: readings });
+        const live = !!record.wires?.ok;
+        glow(record.face, s.on ? 0.9 : live ? 0.45 : 0, s.on ? '#ffb23a' : '#5fd38a', '#59646a');
+        for (const update of record.updates)
+          update({
+            s,
+            env: readings,
+            t: this.visualClock,
+            dt: state.paused ? 0 : realDt,
+            live,
+            reduced,
+            sensing: true,
+            fanAngle: this.fanAngle,
+            colour: d.id === 'rgb' ? toolColor : null,
+          });
+        for (const part of record.parts)
+          if (part.droplet !== undefined) {
+            const cycle = reduced ? 0.5 : (t * 1.7 + part.droplet * 0.13) % 1;
+            part.pos[1] = record.sprayFloor + 0.55 + Math.sin(cycle * Math.PI) * 0.7;
+            part.opacity = s.flow ? 0.75 : 0;
+          }
+        // The home's own gate and blinds, not those of a place in the town.
+        if (d.id === 'gate' && record.atHome) gate = s.angle;
+        if (d.id === 'servo' && record.atHome) blinds = s.angle;
+        if (BLOWERS.includes(d.id) && s.on)
+          this.breezes.push({ pos: record.focus, level: s.brightness * (d.id === 'ac' ? 0.6 : 1) });
+      }
+      wiring?.update({
+        t: this.visualClock,
+        dt: state.paused ? 0 : realDt,
+        reduced,
+        running: !!work.running,
+        isOn: (record) => stateOf(record.device).on,
+      });
     }
-    this.wiring?.update({
-      t: this.visualClock,
-      dt: state.paused ? 0 : realDt,
-      reduced,
-      running: !!state.running,
-      isOn: (record) => deviceState(record.device, outputs, env, state.outputScales).on,
-    });
     updateLandmarkCourt(
       this.model,
-      landmarkLevels(this.model, this.deviceObjects, (d) =>
-        deviceState(d, outputs, env, state.outputScales),
-      ),
+      landmarkLevels(this.model, states, (d) => states.find((r) => r.device === d).state),
       state.paused ? 0 : realDt,
       this.visualClock,
       reduced,
     );
+    updateIotSites(this.model, states, {
+      env,
+      t: this.visualClock,
+      dt: state.paused ? 0 : realDt,
+      reduced,
+      dark: (env.light ?? 70) < STREET_LIGHT_LEVEL,
+      colour: toolColor,
+      progress: state.placeProgress,
+    });
     const passage = this.model.community.sim.people.some(
       (person) =>
         Math.abs(person.x + this.model.community.origin.x) < 2 &&
@@ -1241,7 +1397,9 @@ export class World3D {
       ? +atGate
       : clamp((this.gatePushed || 0) + (atGate ? 3.4 : -1.6) * realDt, 0, 1);
     gate = Math.max(gate, (this.gatePushed ** 2 * (3 - 2 * this.gatePushed) * Math.PI) / 2);
-    const target = state.devices.some((d) => d.id === 'led' && (outputs[d.pin] || 0) > 0);
+    const target = this.deviceObjects.some(
+      ({ device: d, atHome }) => atHome && d.id === 'led' && (outputs[d.pin] || 0) > 0,
+    );
     for (const lamp of this.model.lamps) {
       lamp.color = target ? '#ffe4a0' : '#c9bf9c';
       lamp.emission = target ? 1 : 0;
@@ -1318,7 +1476,15 @@ export class World3D {
     this.skyContext = { date, location: this.skyLocation };
     // Farm animals roam and graze in real time; windmills turn with the wind.
     updateLandscape(this.model, env, realDt, reduced || state.paused);
-    updateFarm(this.model, state.devices, outputs, env, this.visualClock, reduced);
+    // The hen house and the feed station are the home's: a gate or a motor in the town is not theirs.
+    updateFarm(
+      this.model,
+      this.deviceObjects.filter((r) => r.atHome).map((r) => r.device),
+      outputs,
+      env,
+      this.visualClock,
+      reduced,
+    );
     if (!state.paused) updateAnimals(this.model.animals, this.visualClock, realDt, reduced);
     for (const mill of this.model.windmills || []) {
       if (!reduced) mill.angle += realDt * (0.6 + Math.min(4, (env.wind || 0) / 12));
@@ -1463,20 +1629,46 @@ export class World3D {
         const taken = new Set([...this.walking.values()].map((e) => e.slot));
         let slot = 0;
         while (taken.has(slot)) slot++;
-        entry = { slot, key: 'walker:' + slot, woman: slot % 2 === 1, height: 0.19 };
+        entry = { slot, key: 'walker:' + slot, woman: slot % 2 === 1 };
         entry.angle = p.angle;
         entry.place = () => {
           const at = sim.drawnAt(p),
-            turn = Math.atan2(Math.sin(at.angle - entry.angle), Math.cos(at.angle - entry.angle));
+            turn = Math.atan2(Math.sin(at.angle - entry.angle), Math.cos(at.angle - entry.angle)),
+            x = origin.x + at.x,
+            z = origin.z + at.z,
+            under = this.footing(entry, x, z, entry.height ?? 0.19);
           entry.angle += turn * 0.16;
-          entry.height += ((p.status === 'Crossing' ? 0.13 : 0.19) - entry.height) * 0.2;
-          return { x: origin.x + at.x, y: entry.height, z: origin.z + at.z, angle: entry.angle };
+          // Up and down kerbs and ramps, over a few frames.
+          entry.height = (entry.height ?? under) + (under - (entry.height ?? under)) * 0.2;
+          return { x, y: entry.height, z, angle: entry.angle };
         };
         this.walking.set(p, entry);
       }
       entry.standIn = Object.values(people[i] || {});
       return entry;
     });
+  }
+  // How much of the way someone has come since the last frame they walked: no faster than `most`
+  // (m/s) in the dt seconds that went by for them, and none of it when they are suddenly elsewhere.
+  stepped(moved, most, dt) {
+    return moved < this.rush ? Math.min(moved, most * dt) : 0;
+  }
+  // Whether somebody's steps can be drawn longer or shorter than their clip's.
+  stretches({ x, y, z }) {
+    const { eye } = this;
+    return (
+      this.step !== undefined && (!eye || Math.hypot(x - eye[0], y - eye[1], z - eye[2]) < PHYSICAL)
+    );
+  }
+  // How high the ground is under somebody who stands or walks at a point, their feet at about y.
+  footing(who, x, z, y) {
+    const { ground } = this,
+      last = who.footing;
+    if (last?.ground !== ground || last.x !== x || last.z !== z) {
+      const under = ground.height(x, z, y);
+      who.footing = { ground, x, z, y: Math.abs(under - y) < 0.2 ? under : y };
+    }
+    return who.footing.y;
   }
   extraCharacter(entry, t, dt, reduced) {
     const { key, person, woman } = entry,
@@ -1500,18 +1692,24 @@ export class World3D {
       name = knownClip(name);
       return { name, time: reduced ? 0 : (t * set.rate + key.length) % CLIPS[name].duration };
     };
-    const own = set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still),
+    // Someone who only stands about does it at life's own pace, however fast the clock goes.
+    const calm = this.visualClock,
+      own = set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still),
       // Stood with nothing to do: easing from one way of standing into another.
       still =
         !own || own === 'Idle'
           ? reduced
             ? loop('Idle')
-            : standing(key, t * set.rate, key.startsWith('bus:') ? 'waiting' : 'easy')
+            : standing(key, calm * set.rate, key.startsWith('bus:') ? 'waiting' : 'easy')
           : loop(own),
       activity = set.activity ?? entry.clip,
       walk = walkOf(key, woman, set),
       // Stood or walking, with their feet on the floor: someone who can be walked into.
-      physical = !activity && !entry.onTheSpot && !entry.hipsAt && !entry.follows;
+      afoot = !activity && !entry.onTheSpot && !entry.hipsAt && !entry.follows,
+      // A body has no weight in a town that rushes by.
+      physical = afoot && this.rush === 1;
+    // Feet on the ground there is. (Players jump, and children climb and slide.)
+    if (afoot && !entry.place && !LEAPING.test(key)) at.y = this.footing(entry, at.x, at.z, at.y);
     let bump = null;
     if (physical && this.step && this.who && Math.abs(at.y - this.who.y) < 1)
       ({ x: at.x, z: at.z, bump } = this.makeWay(key, at.x, at.z));
@@ -1520,7 +1718,9 @@ export class World3D {
       reach = 1,
       pace = 0,
       planted;
-    if (reduced) clips = [{ ...(activity && !entry.place ? loop('Idle') : still), weight: 1 }];
+    // Reduced motion holds everyone still, but nobody glides: whoever goes somewhere walks there.
+    if (reduced && !afoot)
+      clips = [{ ...(activity && !entry.place ? loop('Idle') : still), weight: 1 }];
     else if (activity) clips = [{ ...loop(activity), weight: 1 }];
     // On a machine they walk at its pace.
     else
@@ -1528,10 +1728,11 @@ export class World3D {
         entry.gait,
         still,
         loop,
-        { walk, run: entry.moving === 'Jogging' && !set.walk ? 'Jogging' : null },
-        entry.onTheSpot ? 0.9 * dt : moved < 1 ? Math.min(moved, 7 * dt) : 0,
-        dt,
+        { walk, run: (entry.moving === 'Jogging' || entry.child) && !set.walk ? 'Jogging' : null },
+        entry.onTheSpot ? 0.9 * dt : this.stepped(moved, 7, dt * this.rush),
+        entry.onTheSpot ? dt : dt * this.rush,
         legsFor(look),
+        physical && this.stretches(at),
       ));
     return {
       key,
@@ -1544,7 +1745,7 @@ export class World3D {
       physical,
       reach,
       planted,
-      settled: physical && pace < 0.05 && (!own || own === 'Idle' || own === 'Talking'),
+      settled: afoot && pace < 0.05 && (!own || own === 'Idle' || own === 'Talking'),
       ...(bump && { knock: [bump.x, bump.z] }),
       ...(entry.child && { child: true, scale: entry.child }),
       ...(entry.follows && { follow: person }),
@@ -1560,8 +1761,9 @@ export class World3D {
     const technician = actor.id === 'player',
       set = settingsFor(actor.id);
     const name = actor.name || names[actor.id] || actor.id,
-      woman = technician ? state.appearance === '👩🏽‍🔧' : isWoman(actor.id, name),
       look = this.lookOf(actor.id, name, set, { technician: technician && state.appearance }),
+      // The technician walks as whoever plays them does.
+      woman = technician ? isWomansBody(look.model) : isWoman(actor.id, name),
       walk = walkOf(actor.id, woman, set),
       loop = (name) => ({
         name,
@@ -1591,8 +1793,10 @@ export class World3D {
           ? loop(knownClip(own))
           : state.reduced
             ? loop('Idle')
-            : standing(actor.id, t * set.rate, technician ? 'laden' : 'easy');
+            : standing(actor.id, this.visualClock * set.rate, technician ? 'laden' : 'easy');
     actor.gait ??= new Gait();
+    // What the town's clock moves goes as fast as it does; the technician and their visitors do not.
+    const rush = technician || actor.present || state.talkingNpc === actor.id ? 1 : this.rush;
     // Feet keep pace with the ground: residents up to a brisk walk (or as fast as their set speed),
     // the technician up to a run. A jump (a visit, a new routine spot) is not walking.
     const moving = movingClips(
@@ -1600,11 +1804,12 @@ export class World3D {
         idle,
         loop,
         { walk, run: technician && !set.walk ? 'Jogging' : null },
-        moved < 1 ? Math.min(moved, (technician ? 6 : 1.6 * set.speed) * dt) : 0,
-        dt,
+        this.stepped(moved, technician ? 6 : 1.6 * set.speed, dt * rush),
+        dt * rush,
         legsFor(look) * (technician ? 1.15 : 1),
+        rush === 1 && this.stretches({ x, y: floor, z }),
       ),
-      stays = state.reduced || (set.activity && !actor.routineWalking),
+      stays = set.activity && !actor.routineWalking,
       pace = stays ? 0 : moving.pace;
     return {
       key: actor.id,
@@ -1620,7 +1825,7 @@ export class World3D {
       // They are dressed again when this changes.
       dress: technician ? state.appearance : undefined,
       appearance: look.appearance,
-      physical: !set.activity,
+      physical: !set.activity && rush === 1,
       reach: moving.reach,
       planted: moving.planted,
       settled: !set.activity && !actor.routineClip && !inChat && pace < 0.05,
@@ -1669,13 +1874,14 @@ export class World3D {
         near = c.key === state.talkingNpc ? 0 : d;
       }
     }
-    this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.step || 0);
-    // Walking and standing they have their tablet up; running, or talking with their hands, not.
-    technician.holds = this.body.speed < 2.2 && !this.body.airborne && !state.talkingNpc;
+    this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.technicianStep || 0);
+    // Once they have stood a moment they bring their tablet up. Under way, or talking, they have it
+    // at their side.
+    technician.holds = this.stood > STOOD && !this.body.airborne && !state.talkingNpc;
     if (nearest) {
       technician.look = face(nearest);
       technician.mood = { warm: 0.4, ...technician.mood };
-    } else if (this.stood > 1.2) technician.reads = true;
+    } else if (this.stood > STOOD + 0.4) technician.reads = true;
   }
   // Works out what this frame shows (camera, sun, fog, the nearest lamps and shadow casters) and
   // has the renderer draw it.
@@ -1840,8 +2046,13 @@ export class World3D {
       if (section.lamp.emission) candidates.push({ pos: section.lamp.pos, color: [1, 0.77, 0.43] });
     for (const lamp of this.model.landmark?.lamps || [])
       if (lamp.emission) candidates.push({ pos: lamp.pos, color: [1, 0.82, 0.55], range: 9 });
+    for (const lamp of siteLamps(this.model))
+      candidates.push({ pos: lamp.pos, color: color(lamp.color).slice(0, 3), range: 7 });
     // The student's own lamps come before the town's: they are what the program is there to light.
-    for (const d of this.deviceObjects)
+    for (const [d, own] of [
+      ...this.deviceObjects.map((d) => [d, true]),
+      ...[...this.placed.values()].flatMap((set) => set.records.map((d) => [d, false])),
+    ])
       if (d.light?.emission)
         candidates.push({
           pos: d.light.pos,
@@ -1849,7 +2060,7 @@ export class World3D {
             .slice(0, 3)
             .map((v) => v * Math.sqrt(d.light.emission * d.power * (1 - day * 0.72))),
           range: d.range,
-          own: true,
+          own,
         });
     const away = (lamp) =>
       Math.hypot(lamp.pos[0] - this.target[0], lamp.pos[2] - this.target[2]) - (lamp.own ? 25 : 0);

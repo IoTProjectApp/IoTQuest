@@ -18,7 +18,28 @@ const SQUARE = [-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0],
 
 // The frame's own light in the colours of the scene's sky (scenes.js). Brightness still follows the
 // time of day and the weather, which quests depend on.
+// The sky's colours and the town's between two scenes: f is how much of the second there is.
+const TINTS = ['walls', 'roads', 'marks', 'lawn'];
+function blended(scene, noon, f) {
+  const palette = {};
+  for (const [name, value] of Object.entries(scene.palette)) {
+    const other = noon.palette[name];
+    palette[name] = Array.isArray(value) ? mix(value, other, f) : value + (other - value) * f;
+  }
+  return {
+    ...scene,
+    palette,
+    ...Object.fromEntries(TINTS.map((name) => [name, mix(scene[name], noon[name], f)])),
+  };
+}
+// How much of the day's plain colours a violet town has: all of them while the sun is well up, none
+// at dusk.
+export const highDay = (day, height) => {
+  const f = clamp01((day - 0.5) / 0.35) * clamp01((height - 0.06) / 0.22);
+  return f * f * (3 - 2 * f);
+};
 export function realmLight(light, frame, scene = sceneFor('legacy')) {
+  if (scene.noon) scene = blended(scene, scene.noon, highDay(frame.day, frame.sun.direction[1]));
   const sky = scene.palette,
     day = clamp01(frame.day),
     dull = clamp01(frame.cloud ?? 0.25) ** 2 * 0.8,

@@ -76,7 +76,7 @@ jobs:
   # Drives the real game in headless Chromium (software WebGL) to catch layout, theme and
   # accessibility regressions. Kept out of the deploy gate until it has proven stable on CI.
   # Runs once per world renderer (three.js, the default, and the game's own WebGL renderer it
-  # falls back to, ?renderer=webgl), each in two parts that run side by side.
+  # falls back to, ?renderer=webgl), each in three parts that run side by side.
   browser-part:
     name: browser part (${{ matrix.renderer }}, ${{ matrix.part }})
     needs: changes
@@ -87,12 +87,14 @@ jobs:
       fail-fast: false
       matrix:
         renderer: [webgl, three]
-        part: [home, world]
+        part: [home, world, places]
         include:
           - part: home
             files: tests/browser/app-home.browser.mjs tests/browser/contrast.browser.mjs tests/browser/teacher.browser.mjs
           - part: world
-            files: tests/browser/app-world.browser.mjs tests/browser/detailed-graphics.browser.mjs tests/browser/landmark.browser.mjs
+            files: tests/browser/app-world.browser.mjs
+          - part: places
+            files: tests/browser/detailed-graphics.browser.mjs tests/browser/landmark.browser.mjs
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

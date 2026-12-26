@@ -265,7 +265,10 @@ function buildPostOffice({ b, add, sphere, model, furniture }) {
   wall(x1, z0, x1, z1);
   wall(x0, z1, b.x - 1.5, z1);
   wall(b.x + 1.5, z1, x1, z1);
-  add(b.x, 0.2 + h - 0.4, z1, 3, 0.8, 0.2, wallColor, { architectureMesh: true });
+  add(b.x, 0.2 + h - 0.4, z1, 3, 0.8, 0.2, wallColor, {
+    architectureMesh: true,
+    surface: 'plaster',
+  });
   // Red fascia band and shopfront glazing either side of the door.
   add(b.x, 0.2 + h + 0.25, z1 + 0.15, 20.4, 0.5, 0.15, red);
   for (const s of [-1, 1])

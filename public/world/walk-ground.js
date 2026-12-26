@@ -108,7 +108,13 @@ export class WalkGround {
         (k) => model.dynamic?.[k],
       ),
     ]);
-    for (const m of model.objects) if (!passing.has(m)) this.add(m);
+    // The doors that always open: never in the way, but in the way of seeing someone behind them.
+    const opening = new Set(
+      (town?.entrances || []).flatMap((e) => e.leaves.flatMap((l) => l.parts)),
+    );
+    for (const m of model.objects)
+      if (opening.has(m)) this.add(m, true);
+      else if (!passing.has(m)) this.add(m);
     for (const c of model.colliders)
       this.put({ x: c.x, z: c.z, hw: c.w / 2, hd: c.d / 2, cos: 1, sin: 0, solid: c });
     this.bounds = this.edges();
@@ -118,7 +124,7 @@ export class WalkGround {
     const { colliders } = this.model;
     return colliders.length !== this.solids[0] || colliders.at(-1) !== this.solids[1];
   }
-  add(m) {
+  add(m, seen = false) {
     if (SOFT.has(m.shape) || PASSING.some((k) => m[k])) return;
     // Ground shaped by hand: the model's own floor height knows how high it is (world-nature.js).
     if (m.shape.startsWith('custom:')) return;
@@ -136,12 +142,18 @@ export class WalkGround {
       f.hd *= 0.72;
     } else if (most < 0.05) return;
     f.mesh = m;
+    f.seen = seen;
     f.round = f.flat && f.hw === f.hd && ['cylinder', 'cone', 'sphere'].includes(m.shape);
     f.small = most < 0.3;
     // Water is not walked on, however shallow.
     f.water = m.surface === 'water';
     f.ground =
-      f.flat && !f.water && ['box', 'cylinder'].includes(m.shape) && least >= FOOTING && f.y1 < 4;
+      f.flat &&
+      !seen &&
+      !f.water &&
+      ['box', 'cylinder'].includes(m.shape) &&
+      least >= FOOTING &&
+      f.y1 < 4;
     this.put(f);
   }
   put(f) {
@@ -176,6 +188,7 @@ export class WalkGround {
     const over = from + STEP,
       under = from + HEAD;
     for (const f of this.at(x, z)) {
+      if (f.seen) continue;
       if (f.solid ? f.solid.disabled : !f.water && (f.y1 <= over || f.y0 >= under)) continue;
       // A tassel or a lamp hanging down is brushed past.
       if (f.small && f.y0 > from + 1) continue;

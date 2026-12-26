@@ -10,6 +10,7 @@
 // sun and glow: sunlight and the sky round the sun; crest and shade: the bright tops and the hollows
 // of clouds (shade is a share of the mist); cover: more or less cloud, and how evenly it is lit.
 export const SKIES = {
+  // Early, late and in the night; by day such a town has the `lilac` sky.
   violet: {
     power: 0.86,
     sun: [1, 0.79, 0.63],
@@ -22,6 +23,20 @@ export const SKIES = {
     crest: [0.62, 0.215, 0.44],
     shade: [0.3, 0.22, 0.44],
     cover: [0, 0.45],
+  },
+  // A clear day over the violet towns: a blue sky, with a breath of lilac in the clouds.
+  lilac: {
+    power: 1.06,
+    sun: [1, 0.9, 0.75],
+    glow: [1, 0.82, 0.62],
+    zenith: [0.055, 0.155, 0.54],
+    horizon: [0.52, 0.6, 0.88],
+    above: [0.53, 0.59, 0.76],
+    below: [0.33, 0.3, 0.25],
+    mist: [0.65, 0.71, 0.95],
+    crest: [1.16, 1.06, 1.1],
+    shade: [0.57, 0.57, 0.74],
+    cover: [0.06, 0.8],
   },
   // Lavender-grey banks edged with gold, and long rays.
   gold: {
@@ -143,7 +158,8 @@ const SCENES = {
   westerndistrict: { sky: 'blue', beyond: 'fields', feature: 'beds', trees: DRY, fields: 'rows' },
 };
 
-// The town's own streets and walls: a violet cast for the gothic towns, plain daylight elsewhere.
+// The town's own streets and walls: a violet cast for the gothic towns at dusk, plain daylight
+// elsewhere, and in them too by day.
 const GOTHIC = {
     walls: [0.44, 0.365, 0.46],
     roads: [0.075, 0.062, 0.088],
@@ -165,7 +181,7 @@ export function sceneFor(city) {
   if (!cache.has(id)) {
     const scene = { land: 'valley', trees: GREENS, hills: 26, ...SCENES[id] };
     cache.set(id, {
-      ...(scene.sky === 'violet' ? GOTHIC : PLAIN),
+      ...(scene.sky === 'violet' ? { ...GOTHIC, noon: { ...PLAIN, palette: SKIES.lilac } } : PLAIN),
       ...scene,
       palette: SKIES[scene.sky],
       open: scene.land === 'valley',

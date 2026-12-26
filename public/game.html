@@ -360,6 +360,43 @@
                       <use href="./ui/line-icons.svg#arrow-left" /></svg
                     >Return to world
                   </button>
+                  <button class="quest-way" id="questWay" title="Go straight to the quest" hidden>
+                    <span class="quest-way-arrow" id="questWayArrow"
+                      ><svg class="icon" width="16" height="16" aria-hidden="true">
+                        <use href="./ui/line-icons.svg#arrow-up" /></svg></span
+                    ><span id="questWayPlace"></span><small id="questWayFar"></small>
+                  </button>
+                  <section
+                    class="device-card"
+                    id="deviceCard"
+                    role="group"
+                    aria-labelledby="deviceCardName"
+                    hidden
+                  >
+                    <div class="device-card-head">
+                      <span id="deviceCardIcon"></span>
+                      <h3 id="deviceCardName"></h3>
+                      <button
+                        class="icon-btn"
+                        id="deviceCardClose"
+                        aria-label="Leave the close-up"
+                        title="Leave the close-up (Esc)"
+                      >
+                        <svg class="icon" width="16" height="16" aria-hidden="true">
+                          <use href="./ui/line-icons.svg#x" />
+                        </svg>
+                      </button>
+                    </div>
+                    <p id="deviceCardAbout"></p>
+                    <p class="device-card-reading">
+                      <strong id="deviceCardReading"></strong><small id="deviceCardRaw"></small>
+                    </p>
+                    <ul id="deviceCardPins"></ul>
+                    <div class="device-card-links">
+                      <button id="deviceCardWiring">Edit wiring</button
+                      ><button id="deviceCardCode">Find in code</button>
+                    </div>
+                  </section>
                   <div class="map-location" id="location">
                     <svg class="icon" width="16" height="16" aria-hidden="true">
                       <use href="./ui/line-icons.svg#map-pin" /></svg
@@ -369,6 +406,7 @@
                     <div class="mini-house"></div>
                     <div class="mini-garden"></div>
                     <div class="mini-town" id="miniTown"></div>
+                    <b id="miniQuest" hidden></b>
                     <i id="miniPlayer"></i>
                   </div>
                   <div class="dpad" aria-label="On-screen movement">
@@ -416,7 +454,7 @@
                 tabindex="0"
                 title="Drag to resize · double-click to reset"
               ></div>
-              <section class="workbench panel">
+              <section class="workbench panel" id="workbench">
                 <div class="panel-bar bench-bar">
                   <div class="tabs bench-tabs">
                     <button data-tab="inventory">

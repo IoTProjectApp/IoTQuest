@@ -331,6 +331,7 @@ export function buildDestinationModel(id) {
       const x = 6 + i * 3.25;
       m.tag('garden/terrace#');
       box(x, 0.25 + i * 0.23, 4.6, 2.55, 0.45 + i * 0.46, 5.8, '#aca68c');
+      box(x, 0.48 + i * 0.46, 4.6, 2.2, 0.03, 5.45, '#746a47', { surface: 'soil' });
       for (const p of m.plants)
         if (Math.abs(p.stem.pos[0] - x) < 1 && p.stem.pos[2] > 0) {
           for (const o of p.parts || [p.stem, ...p.leaves, p.fruit]) o.pos[1] += i * 0.46;

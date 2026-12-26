@@ -121,15 +121,18 @@ test('flowers keep off paths, walls and beds, and grow on the lawn', () => {
   for (const c of model.colliders) assert.ok(!free(c.x, c.z, 0.2), JSON.stringify(c));
 });
 
-test('the realm is lit by a violet dusk that darkens at night', () => {
+test('the realm is blue by day, violet at dusk, and darkens at night', () => {
   const frame = (day, y) => ({ sun: { direction: [0.6, y, 0], strength: day }, day, cloud: 0.2 }),
     lit = (f) => realmLight(frameLight(f), f),
     day = lit(frame(1, 0.8)),
+    dusk = lit(frame(0.55, 0.05)),
     night = lit(frame(0.05, -0.5));
   const total = (v) => v[0] + v[1] + v[2];
-  for (const light of [day, night])
+  for (const light of [day, dusk, night])
     assert.ok([...light.light, ...light.zenith, ...light.horizon, ...light.mist].every(isFinite));
-  assert.ok(day.zenith[2] > day.zenith[1] * 2, 'violet overhead');
+  assert.ok(day.zenith[1] > day.zenith[0] * 2, 'blue overhead by day');
+  assert.ok(dusk.zenith[0] > dusk.zenith[1], 'violet overhead at dusk');
+  assert.ok(total(day.realm.uWalls) > total(dusk.realm.uWalls), 'and plain walls by day');
   assert.ok(total(night.zenith) < total(day.zenith));
   assert.ok(night.dusk > day.dusk);
 });

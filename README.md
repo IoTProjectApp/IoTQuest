@@ -72,6 +72,16 @@ Everyone is dressed for who they are (`public/people/character-outfits.js`, draw
 
 - **House fronts** (`public/world/house-front.js`): every home has full outside walls, windows, front doors and a garage door, made from the same wall and doorway list as its rooms, so they cannot drift apart. Doors swing open for whoever comes near and the garage door lifts. The front goes with the roof while the rooms are looked into. A style chooses its materials with `model.front` (`regional-assets.js`, `regions.js`, `farm-assets.js`).
 - **Rooms off a courtyard** are in `court-annex.js`, the round homes in `round-homes.js`, and `settle-furniture.js` stands wall furniture against its wall.
+- **Town doors** (`town-doors.js`): the shop, office, works, civic buildings, gym, dojo, post office and homes have doors made for them (glass, steel, paper screens or timber), which open for the technician and for people about. The shop's follow the program that drives them.
+- **The way to the quest** is worked out in `public/ui/quest-way.js`.
+
+#### Sensors and wiring
+
+- **Bodies** (`device-inputs.js`, `device-outputs.js`, built with `device-kit.js`): each component is modelled on the actual part and moves or glows with what it reads or does. A new component needs an entry in one of the two, or `tests/devices.test.mjs` fails.
+- **Places** (`device-mounts.js`): a device hangs on a free stretch of wall, stands on a post or the floor, or is pushed into a bed's soil, whichever suits it.
+- **Controller and cables** (`device-wiring.js`): the student's own board, pin for pin, with a cable to every device. A wire that is missing hangs loose with a red light on it. The rules are the Wiring tab's (`public/sim/pins.js`).
+- **Close-up** (`close-up.js`, `public/ui/device-card.js`): choosing a device in the world moves the camera to it and shows its reading, its purpose and its pins.
+- **Results** (`living-results.js`): soil darkens when it is watered, thirsty plants lift their leaves again, and curtains blow in the wind of a fan.
 - **Walking** (`walk-ground.js`): what can be stepped onto and what is in the way are read off the pieces the world is drawn from, so something new needs no list. `tests/free-walking.test.mjs` walks from the garden to every place in seven cities, and `tests/houses.test.mjs` checks the doors, driveways and furniture of all of them.
 
 #### Physics
@@ -87,7 +97,7 @@ three.js is vendored in `public/vendor/` (pinned in `package.json`; refresh with
 
 #### The people
 
-The seventeen people are the game's own, made by `scripts/people` from MakeHuman's CC0 bodies, clothes and hair; they are in `public/models/people`, in this repository, so nothing has to be downloaded and no key is needed. [`scripts/people/README.md`](scripts/people/README.md) says how to change or add one, and holds the credits. How they move and behave is in `public/people/`:
+The seventeen people are the game's own, made by `scripts/people` from MakeHuman's CC0 bodies, clothes and hair; they are in `public/models/people`, packed (`packed-model.js`), in this repository, so nothing has to be downloaded and no key is needed. [`scripts/people/README.md`](scripts/people/README.md) says how to change or add one, and holds the credits. How they move and behave is in `public/people/`:
 
 - **Walking** (`gait.js`): every movement was recorded from a real person (the Carnegie Mellon motion capture library). A stroll has short, slow steps and a hurry long, quick ones, a brisk walk turns into a jog in step, and long legs take longer strides. A foot that is down stays where it is until it is lifted (`Feet` in `body-motion.js`).
 - **Standing** (`liveliness.js`): nobody stands the same way for long, or the same way as the person beside them.
@@ -128,7 +138,7 @@ The game applies both when it builds each city. With no changes saved, every wor
 
 ## Explore, install, wire, program, test
 
-Choose a country and city using the rotating, zoomable globe or accessible 2D map. View regional inspiration, sources, weather and progress before travelling. WASD, arrows and on-screen controls move the technician and Space jumps; E interacts (at a room or garden installation point it installs devices) and T talks to the nearest resident. The technician can walk anywhere in the city: out through the garden gate, along the streets, into every building and over the bridge to the landmark. The camera looks over or through walls that would hide them, and away from home the small map shows the town round them. Select rooms or garden areas for detailed views. Device labels select their live circuit entries and related code. Every installed device gets its own spot in its room: on that room's floor (never through a doorway into the next), clear of furniture, away from where the resident and the technician stand, and about a metre from other devices (closer only in the smallest rooms). Adding a device never moves the others, and crowded labels fan out so each stays readable.
+Choose a country and city using the rotating, zoomable globe or accessible 2D map. View regional inspiration, sources, weather and progress before travelling. WASD, arrows and on-screen controls move the technician and Space jumps; E interacts (at a room or garden installation point it installs devices) and T talks to the nearest resident. The technician can walk anywhere in the city: out through the garden gate, along the streets, into every building and over the bridge to the landmark. The camera looks over or through walls that would hide them, and away from home the small map shows the town round them. While they walk, an arrow and a distance lead to the active quest (choosing them goes straight there), the small map marks its place, only nearby places are named or dotted, and the world takes most of the page until the workbench is used again. Select rooms or garden areas for detailed views. Device labels select their live circuit entries and related code. Every installed device gets its own spot in its room: on that room's floor (never through a doorway into the next), clear of furniture, away from where the resident and the technician stand, and about a metre from other devices (closer only in the smallest rooms). Adding a device never moves the others, and crowded labels fan out so each stays readable.
 
 Install components, connect signal/power/ground and required resistors, then edit the starter program. Run, change conditions and watch outputs affect lights, fans, gates, irrigation, tanks and plants. Test checks normal conditions, thresholds and safety failures. Students write every line of code themselves, helped by the **Guide** beside the editor:
 

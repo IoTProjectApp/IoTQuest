@@ -99,7 +99,9 @@ function createRegionalModelBase(id) {
     tag('garden/stone-lantern');
     m.lamps.push(box(3.2, 1.12, -3.05, 0.3, 0.24, 0.3, '#dac7a1'));
     cylinder(3.2, 0.56, -3.05, 0.13, 0.9, '#b7b9a5');
-    box(3.2, 1.09, -3.05, 0.52, 0.39, 0.52, '#c3c8b1');
+    for (const y of [0.98, 1.27]) box(3.2, y, -3.05, 0.52, 0.09, 0.52, '#c3c8b1');
+    for (const dx of [-0.2, 0.2])
+      for (const dz of [-0.2, 0.2]) box(3.2 + dx, 1.12, -3.05 + dz, 0.09, 0.22, 0.09, '#c3c8b1');
     mesh('cone', [3.2, 1.38, -3.05], [0.78, 0.24, 0.78], '#9eaa95');
     tag('garden/water-basin');
     cylinder(4.8, 0.3, -4, 0.48, 0.36, '#9faca0');

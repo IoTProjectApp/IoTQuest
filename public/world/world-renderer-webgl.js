@@ -268,6 +268,22 @@ export function isSoftwareRenderer(gl) {
     return false;
   }
 }
+// Whether this computer draws WebGL without a graphics chip, asked once of a canvas of its own: a
+// context's edge smoothing is chosen as it is made, before it can be asked. Smoothing takes about
+// half the time of a frame there, so it is left out.
+let inSoftware;
+export function drawsInSoftware(canvas = globalThis.document?.createElement?.('canvas')) {
+  if (inSoftware !== undefined) return inSoftware;
+  try {
+    const gl = canvas?.getContext?.('webgl');
+    if (!gl) return false;
+    inSoftware = isSoftwareRenderer(gl);
+    gl.getExtension?.('WEBGL_lose_context')?.loseContext();
+    return inSoftware;
+  } catch {
+    return false;
+  }
+}
 // Writes one object's transform, colour and material in the instance layout.
 const matrixScratch = new Float32Array(16);
 export function writeInstance(m, out, offset) {
@@ -291,7 +307,7 @@ export class WebGLWorldRenderer {
     this.canvas = canvas;
     this.gl = canvas.getContext('webgl', {
       alpha: false,
-      antialias: true,
+      antialias: !drawsInSoftware(),
       powerPreference: 'high-performance',
     });
     if (!this.gl)

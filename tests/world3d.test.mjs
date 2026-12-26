@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorldModel } from '../public/world/world-model.js';
 import { World3D, frustumTest, isSoftwareRenderer } from '../public/world/world3d.js';
+import { drawsInSoftware } from '../public/world/world-renderer-webgl.js';
 import { locations } from '../public/game/locations.js';
 import {
   multiply,
@@ -1390,6 +1391,17 @@ test('software WebGL renders one pixel per CSS pixel; hardware keeps the sharper
   assert.equal(isSoftwareRenderer(gl('Google SwiftShader', false)), true, 'From RENDERER');
   assert.equal(isSoftwareRenderer(gl('ANGLE (Apple, ANGLE Metal Renderer: Apple M2)')), false);
   assert.equal(isSoftwareRenderer({}), false);
+  // Asked once of a canvas of its own, which gives its context back.
+  let asked = 0,
+    freed = 0;
+  const probe = (made) => ({ getContext: () => (asked++, made) });
+  assert.equal(drawsInSoftware(probe(null)), false, 'no WebGL to ask');
+  const software = gl('Google SwiftShader', false);
+  software.getExtension = (name) =>
+    name === 'WEBGL_lose_context' ? { loseContext: () => freed++ } : null;
+  assert.equal(drawsInSoftware(probe(software)), true);
+  assert.equal(drawsInSoftware(probe(software)), true);
+  assert.deepEqual([asked, freed], [2, 1]);
   const oldRAF = globalThis.requestAnimationFrame,
     oldDpr = globalThis.devicePixelRatio;
   globalThis.requestAnimationFrame = () => 1;

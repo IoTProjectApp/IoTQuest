@@ -9,6 +9,7 @@ import {
   writeInstance,
   geometryKey,
   frustumTest,
+  drawsInSoftware,
   isSoftwareRenderer,
   color,
 } from './world-renderer-webgl.js';
@@ -34,7 +35,7 @@ export class ThreeWorldRenderer {
     this.canvas = canvas;
     this.three = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !drawsInSoftware(),
       alpha: false,
       powerPreference: 'high-performance',
     });

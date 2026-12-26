@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildWorldModel } from '../public/world/world3d.js';
 import { updateCommunityWorld } from '../public/world/community-world.js';
+import { doorway, moveDoors, updateTownDoors } from '../public/world/town-doors.js';
 import { WalkGround } from '../public/world/walk-ground.js';
 import { townMap, mapOffset } from '../public/ui/town-map.js';
 import { fromWorld, toWorld } from '../public/world/world-math.js';
@@ -17,7 +18,7 @@ function walkable(model) {
     first = start.map((v) => Math.round(v / STEP)),
     queue = [[...first, ground.height(...start)]];
   model.dynamic.gateCollider.disabled = true;
-  for (const door of model.community.doors) door.pos[0] += door.slideTo;
+  for (const entrance of model.community.entrances) moveDoors(entrance, 1);
   seen.set(key(...first), true);
   for (let n = 0; n < queue.length; n++) {
     const [i, j, y] = queue[n];
@@ -149,6 +150,51 @@ test('crossings are painted on the road only, and the car park’s driveways mee
   const lot = map.buildings.find((b) => b.type === 'parking');
   assert.ok(lot.z + lot.d / 2 <= map.walks.nodes['1:2/1/-1'].z - 1.2, 'the pavement is left free');
   assert.equal(map.yardDrives.length, 2);
+});
+
+test('every building of the town has doors in its doorway, which open for whoever comes near', () => {
+  for (const id of ['legacy', 'kyoto', 'marrakech', 'yarravalley']) {
+    const model = buildWorldModel(id),
+      { entrances, sim } = model.community,
+      far = { player: fromWorld(0, 5), env: {}, devices: [], outputs: {}, reduced: true };
+    sim.people = [];
+    updateCommunityWorld(model, far, 0);
+    for (const b of sim.map.buildings) {
+      const closed = ['shop', 'office', 'warehouse', 'factory', 'gym', 'dojo', 'postoffice'];
+      if (closed.includes(b.type) || b.residential || b.civic)
+        assert.ok(
+          entrances.some((e) => e.id === b.type),
+          `${id}: ${b.type} has no doors`,
+        );
+    }
+    for (const entrance of entrances) {
+      const name = `${id}: ${entrance.id}`,
+        shut = doorway(entrance),
+        [a, b] = entrance.leaves.map((l) => l.parts[0]),
+        gap = () => Math.hypot(a.pos[0] - b.pos[0], a.pos[2] - b.pos[2]),
+        // Which way the wall runs, and so which way is in.
+        along = Math.abs(a.pos[0] - b.pos[0]) > 0.1 ? 0 : 2,
+        level = (part, k) => Math.abs(part.pos[k] - shut[k / 2]);
+      assert.ok(Math.abs(gap() - entrance.width) < 0.03, name + ' meets in the middle');
+      const before = entrance.leaves.flatMap((l) => l.parts.map((p) => [...p.pos]));
+      updateCommunityWorld(model, { ...far, player: fromWorld(...shut) }, 0);
+      assert.equal(entrance.open, 1, name);
+      for (const part of [a, b])
+        assert.ok(level(part, along) > entrance.width * 0.95, name + ' leaves the way clear');
+      updateCommunityWorld(model, far, 0);
+      assert.equal(entrance.open, 0, name + ' shuts behind');
+      entrance.leaves
+        .flatMap((l) => l.parts)
+        .forEach((p, i) =>
+          p.pos.forEach((v, k) => assert.ok(Math.abs(v - before[i][k]) < 1e-9, name)),
+        );
+      // They open for other people too.
+      const passer = [[shut[0], shut[1] + 1]];
+      updateTownDoors([entrance], { player: far.player, people: passer, reduced: true });
+      assert.equal(entrance.open, 1, name);
+      updateTownDoors([entrance], { player: far.player, reduced: true });
+    }
+  }
 });
 
 test('the town map draws the streets and buildings, and slides under the technician', () => {

@@ -31,6 +31,7 @@ import { residentialLots } from './community-residences.js';
 import { fromWorld, toWorld } from './world-math.js';
 import { tagLooseParts } from './world-detach.js';
 import { addLandmarkCourt } from './landmark-court.js';
+import { buildTownDoors, updateTownDoors } from './town-doors.js';
 
 // Place the original home in the town’s residential block.
 export const COMMUNITY_ORIGIN = { x: 24, z: 24 };
@@ -152,7 +153,6 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     lightPools = [],
     signals = [],
     machinery = [],
-    doors = [],
     barriers = [];
   const box = (x, y, z, w, h, d, color, extra = {}) => {
     const mesh = model.box(x + origin.x, y, z + origin.z, w, h, d, color, {
@@ -355,13 +355,6 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     for (let x = b.x - b.w / 2 + 2; x < b.x + b.w / 2 - 1; x += 4)
       lights.push(box(x, 2, b.z - b.d / 2 + 0.2, 2, 1.2, 0.1, '#8fb8c5'));
     if (b.type === 'shop') {
-      // Two glass leaves that close the doorway and slide away into the walls beside it.
-      for (const side of [-1, 1]) {
-        const leaf = box(b.x + side, 1.25, b.z + b.d / 2, 2, 2.5, 0.1, '#81b8c7', {
-          opacity: 0.55,
-        });
-        doors.push(Object.assign(leaf, { slideTo: side * 1.95, slid: 0 }));
-      }
       box(b.x - 6, 0.7, b.z, 6, 1.4, 1.5, '#a07c56', { solid: true });
       box(b.x + 6, 1, b.z, 3, 2, 2, '#b8d4d5', { solid: true });
     }
@@ -806,6 +799,11 @@ export function addCommunityWorld(model, location, { streets } = {}) {
       opacity: 0,
     }),
   );
+  const entrances = buildTownDoors({
+    sim,
+    box,
+    look: { japan: location?.iso === 'JPN', desert: location?.iso === 'MAR' },
+  });
   model.community = {
     sim,
     origin,
@@ -824,7 +822,9 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     lightPools,
     signals,
     machinery,
-    doors,
+    entrances,
+    // The door itself of each leaf that can be shut in someone's face.
+    doors: entrances.filter((e) => e.solid).flatMap((e) => e.leaves.map((l) => l.parts[0])),
     barriers,
     warning,
     warnings,
@@ -887,25 +887,6 @@ function tagTownGroups(model, { sim, origin, furnishings, busStops }) {
       if (lot) c.editGroup = lot;
     }
 }
-// The shop's door follows the program that drives it (the automatic door quest); without one it
-// opens by itself. Whoever walks right up to it can always get through.
-function slideDoors(doors, outputs, state, seconds) {
-  if (!doors.length) return;
-  const [x, , z] = state.player ? toWorld(state.player) : [Infinity, 0, Infinity],
-    middle = [0, 2].map((k) => doors.reduce((sum, d) => sum + d.pos[k], 0) / doors.length),
-    away = Math.hypot(x - middle[0], z - middle[1]),
-    open = outputs[2] || away < (2 in outputs ? 1.4 : 3.2);
-  for (const door of doors) {
-    const goal = open ? door.slideTo : 0,
-      most = state.reduced ? Infinity : seconds * 2.6,
-      step = Math.max(-most, Math.min(most, goal - door.slid)),
-      turn = door.rotation?.[1] || 0;
-    door.slid += step;
-    door.pos[0] += Math.cos(turn) * step;
-    door.pos[2] -= Math.sin(turn) * step;
-  }
-}
-
 export function updateCommunityWorld(model, state, seconds) {
   const c = model.community;
   if (!c) return;
@@ -1090,7 +1071,13 @@ export function updateCommunityWorld(model, state, seconds) {
     m.tape.pos[0] = m.mesh.pos[0];
     m.label.pos[0] = m.mesh.pos[0] + 0.4;
   }
-  slideDoors(c.doors, sim.outputs, state, seconds);
+  updateTownDoors(c.entrances, {
+    player: state.player,
+    people: sim.people.map((p) => [origin.x + p.x, origin.z + p.z]),
+    outputs: sim.outputs,
+    seconds,
+    reduced: state.reduced,
+  });
   for (const b of c.barriers) b.rotation[0] = sim.outputs[6] ? Math.PI / 2 : 0;
   for (const warning of c.warnings) {
     warning.emission = sim.outputs[4] ? 1 : 0;

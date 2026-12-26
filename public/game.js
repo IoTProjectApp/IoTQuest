@@ -80,7 +80,9 @@ import { securityCases, dashboardQuests } from './quests/challenges.js';
 import { dashboardHTML, dashboardLiveHTML } from './ui/dashboard-view.js';
 import { BoardLink, readingsToEnv, outputLine, boardProgram } from './sim/hardware.js';
 import { boardPanelHTML } from './ui/board-view.js';
-import { townMap, mapOffset } from './ui/town-map.js';
+import { technicianLook } from './people/character-outfits.js';
+import { townMap, mapOffset, MAP_SCALE } from './ui/town-map.js';
+import { questWay, inMetres, onMap } from './ui/quest-way.js';
 import {
   parseQuestFile,
   loadCustomQuests,
@@ -617,6 +619,7 @@ function renderMission() {
   let m = mission();
   $('missionTitle').textContent = m.title;
   $('mapMission').textContent = m.title;
+  showOnMinimap();
   $('missionArea').innerHTML = icon('map-pin') + esc(m.area);
   $('missionXp').textContent = m.xp + ' XP';
   $('missionBudget').textContent = free
@@ -970,6 +973,7 @@ function setMapView() {
   $('mapLayer').style.transform = world3d
     ? 'none'
     : 'translate(' + tx + '%,' + ty + '%) scale(' + zoom + ')';
+  strolled = 0;
   world3d?.setView(view, a, zoom);
   if ($('followCamera')) $('followCamera').setAttribute?.('aria-pressed', 'false');
   showView();
@@ -1026,7 +1030,9 @@ function keepUp() {
   if (left) {
     world3d.leaveArea();
     walkedIn = true;
-  } else if (world3d.follow || world3d.communityView || world3d.inPicture(state.player)) return;
+  } else if (world3d.follow) return;
+  // Seen from high over the town, a few steps are enough to go down to them.
+  else if (world3d.communityView ? strolled < STROLL : world3d.inPicture(state.player)) return;
   view = 'world';
   focusArea = null;
   world3d.walkAlong();
@@ -1091,6 +1097,7 @@ function showOnMinimap() {
   map?.classList.toggle('in-town', away);
   dot.left = away ? '50%' : state.player.x + '%';
   dot.top = away ? '50%' : state.player.y + '%';
+  markQuest(map, away);
   if (!away) return;
   if (mappedTown !== world3d.model) {
     mappedTown = world3d.model;
@@ -1101,6 +1108,63 @@ function showOnMinimap() {
   $('miniTown').style.transform =
     `translate(${Math.round(left + map.clientWidth / 2)}px, ${Math.round(top + map.clientHeight / 2)}px)`;
 }
+// Where the quest is to be done, as an area, or null when there is none to go to.
+const questArea = () => (!free && allAreas().find((a) => a[0] === mission().area)) || null;
+// The quest's mark on the minimap: where it is, or at the edge nearest to it.
+function markQuest(map, away) {
+  const mark = $('miniQuest'),
+    area = questArea();
+  mark.hidden = !area || !map?.clientWidth;
+  if (mark.hidden) return;
+  const { clientWidth: w, clientHeight: h } = map;
+  let at = [(area[1] / 100) * w, (area[2] / 100) * h];
+  if (away) {
+    const [x, , z] = toWorld({ x: area[1], y: area[2] }),
+      [px, , pz] = toWorld(state.player);
+    at = [w / 2 + (x - px) * MAP_SCALE, h / 2 + (z - pz) * MAP_SCALE];
+  }
+  const { x, y, beyond } = onMap(...at, w, h);
+  mark.style.left = Math.round(x) + 'px';
+  mark.style.top = Math.round(y) + 'px';
+  mark.classList.toggle('beyond', beyond);
+}
+// What sets how wide the arrow's button is, so the names in the world keep clear of it.
+let questWayShape = '';
+// Out walking, an arrow and a distance lead to the quest. Runs every frame, so the page is only
+// touched when what it says changes.
+function showQuestWay(engine) {
+  const button = $('questWay'),
+    area = view === 'world' && !activeFault ? questArea() : null;
+  if (button.hidden !== !area) button.hidden = !area;
+  if (!area) {
+    questWayShape = '';
+    return;
+  }
+  const [x, , z] = toWorld({ x: area[1], y: area[2] }),
+    [px, , pz] = toWorld(state.player),
+    way = questWay([px, pz], [x, z], engine.yaw, engine.mirrored),
+    says = way.here ? 'You’re here' : inMetres(way.metres),
+    key = area[0] + says + way.words;
+  questWayShape = area[0] + way.here;
+  if (button.dataset.says !== key) {
+    button.dataset.says = key;
+    $('questWayPlace').textContent = area[0];
+    $('questWayFar').textContent = says;
+    button.classList.toggle('here', way.here);
+    button.setAttribute(
+      'aria-label',
+      way.here
+        ? 'You are at the quest: ' + area[0]
+        : `Quest: ${area[0]}, ${inMetres(way.metres)}, ${way.words}. Go straight there`,
+    );
+  }
+  const turn = `rotate(${way.turn}deg)`;
+  if ($('questWayArrow').style.transform !== turn) $('questWayArrow').style.transform = turn;
+}
+$('questWay').onclick = () => {
+  const area = questArea();
+  if (area) enterArea(area[0], { keepProject: true });
+};
 function move(dir, amount = 1.1) {
   if (view === 'sky') return;
   if (state.travelScreen || $('modal').open) return;
@@ -1239,6 +1303,8 @@ function walk(dt) {
   const { x, y } = state.player;
   state.player = world3d.steer(state.player, [...ways], dt, { reduced: state.reduced });
   if (state.player.x === x && state.player.y === y) return;
+  strolled += Math.hypot((state.player.x - x) * 0.32, (state.player.y - y) * 0.26);
+  if (strolled > STROLL) giveRoom(true);
   updatePlayer();
   keepUp();
   checkResidentGreetings();
@@ -1324,6 +1390,7 @@ function interact() {
 }
 // Split shares the column; World or Code enlarges one side (wide screens only, see layout.css).
 function setLayout(layout) {
+  giveRoom(false);
   state.layout = ['split', 'world', 'code'].includes(layout) ? layout : 'split';
   $('adventureScreen').dataset.layout = state.layout;
   document
@@ -1336,15 +1403,42 @@ document
   .forEach((b) => (b.onclick = () => setLayout(b.dataset.layout)));
 // Share of the column given to the 3D world in Split layout (percent).
 const WORLD_SHARE = { min: 25, max: 85, default: 60 };
+function showWorldShare(share) {
+  $('adventureScreen').style.setProperty?.('--world-share', share + '%');
+  $('splitHandle').setAttribute('aria-valuenow', String(share));
+}
 function setWorldShare(value, persist = true) {
   const share = Math.round(
     Math.min(WORLD_SHARE.max, Math.max(WORLD_SHARE.min, Number(value) || WORLD_SHARE.default)),
   );
+  // Sized by hand while the technician walks: that is how large it should be on foot, too.
+  if (roomy) ownRoom = true;
+  roomy = false;
   state.worldShare = share;
-  $('adventureScreen').style.setProperty?.('--world-share', share + '%');
-  $('splitHandle').setAttribute('aria-valuenow', String(share));
+  showWorldShare(share);
   if (persist) save();
 }
+// While the technician walks about, the world takes most of the column; back at the workbench it
+// has its own share again. `strolled` is how far they have gone, in metres, since they last worked.
+const WALKING_SHARE = 80,
+  STROLL = 3;
+let roomy = false,
+  ownRoom = false,
+  strolled = 0;
+function giveRoom(on) {
+  if (!on) strolled = 0;
+  const own = state.worldShare ?? WORLD_SHARE.default;
+  if (roomy === on || (on && (ownRoom || state.layout !== 'split' || own >= WALKING_SHARE))) return;
+  roomy = on;
+  showWorldShare(on ? WALKING_SHARE : own);
+}
+// After the click, not on the press: the button under the pointer would move away before it counts.
+$('workbench').addEventListener?.('click', () => giveRoom(false), true);
+$('workbench').addEventListener?.(
+  'keyup',
+  (e) => (e.key === 'Tab' || e.target.matches?.('input, textarea, select')) && giveRoom(false),
+  true,
+);
 {
   const handle = $('splitHandle'),
     wideLayout =
@@ -1385,6 +1479,7 @@ function setWorldShare(value, persist = true) {
   });
 }
 function switchTab(next) {
+  giveRoom(false);
   // Opening a workbench tab while the world fills the column brings the workbench back.
   if (state.layout === 'world' && next !== tab) setLayout('split');
   tab = next;
@@ -5025,7 +5120,10 @@ if (typeof fetch === 'function' && typeof $('globeCanvas')?.getContext === 'func
 renderRegionalWeather();
 // How near someone is, in metres, for their name to show while the technician walks about.
 const NAMED_WITHIN = 14;
+// And how near a place is for its mark to show: further off, only the quest's does.
+const MARKED_WITHIN = 40;
 function projectWorldLabels(engine) {
+  showQuestWay(engine);
   if (view !== 'sky' && !$('modal').open) {
     const near = talkTarget(engine);
     const tip = near
@@ -5108,13 +5206,24 @@ function projectWorldLabels(engine) {
         essential: !!el.classList?.contains('community-building-target'),
       });
   };
+  const [walkerX, , walkerZ] = toWorld(state.player);
   for (const el of document.querySelectorAll('[data-area]')) {
     const a = allAreas().find((a) => a[0] === el.dataset.area);
     const p = toWorld({ x: a[1], y: a[2] });
+    const far =
+      view === 'world' &&
+      !engine.communityView &&
+      a[0] !== mission().area &&
+      Math.hypot(p[0] - walkerX, p[2] - walkerZ) > MARKED_WITHIN;
     p[1] = 1.65 + (engine.model.floorHeight?.(p[0], p[2]) || 0);
     // Civic sections have their own buttons inside the building. In the overview, home rooms
     // stay at low priority so label decluttering, not a hard hide, keeps the town readable.
-    if (a[3]?.civicSection || (engine.communityView && a[3]?.communityType) || a[3]?.landmark)
+    if (
+      far ||
+      a[3]?.civicSection ||
+      (engine.communityView && a[3]?.communityType) ||
+      a[3]?.landmark
+    )
       el.style.visibility = 'hidden';
     else
       // Close up every room is named; from further off, the quest's and the one pointed at.
@@ -5328,11 +5437,20 @@ $('world').addEventListener?.('pointermove', (e) => {
 });
 $('world').addEventListener?.('pointerleave', () => (worldPointer = null));
 function worldControlBoxes(engine) {
-  const key = [engine.width, engine.height, state.layout, view].join();
+  const key = [engine.width, engine.height, state.layout, view, questWayShape].join();
   if (controlBoxes?.key === key) return controlBoxes;
   const rect = engine.canvas?.getBoundingClientRect?.();
   const blocked = rect
-    ? ['.camera-bar', '.quest-locator', '.map-tools', '.map-location', '.minimap', '.dpad']
+    ? [
+        '.camera-bar',
+        '.quest-locator',
+        '.quest-way',
+        '.return-btn',
+        '.map-tools',
+        '.map-location',
+        '.minimap',
+        '.dpad',
+      ]
         .map((selector) => $('world').querySelector(selector)?.getBoundingClientRect())
         .filter((r) => r?.width && r?.height)
         .map((r) => ({
@@ -5343,6 +5461,19 @@ function worldControlBoxes(engine) {
         }))
     : [];
   return (controlBoxes = { key, rect, blocked });
+}
+// While a destination is being chosen, what the technician is drawn from is downloaded, so they are
+// there as the town opens. It waits for the globe, which matters more just then.
+function fetchPeopleAhead() {
+  if (navigator.connection?.saveData) return;
+  const { model } = technicianLook(state.appearance);
+  setTimeout(() => {
+    for (const file of ['animations', model + '-low'])
+      fetch(`./models/people/${file}.glbz`, { priority: 'low' }).then(
+        (answer) => answer.arrayBuffer().catch(() => {}),
+        () => {},
+      );
+  }, 1500);
 }
 // The 3D world. createRenderer, when given, picks the renderer (see world-renderer-three.js).
 function startWorld(createRenderer) {
@@ -5394,7 +5525,10 @@ function startWorld(createRenderer) {
       },
     });
     // On the destination screen only the travel globe draws; the world waits with its context.
-    if (state.travelScreen) world3d.releaseGraphics();
+    if (state.travelScreen) {
+      world3d.releaseGraphics();
+      if (createRenderer) fetchPeopleAhead();
+    }
     $('world').classList.add('is-3d');
     renderSectionResidents();
     state.player = world3d.findFree(state.player);

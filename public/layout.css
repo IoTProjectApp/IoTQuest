@@ -325,6 +325,13 @@
     bottom: 96px;
   }
 }
+/* Where the quest's name is in the world (the page is too small for the panel beside it), the way to
+   it goes under the name. */
+@media (min-width: 601px) and (max-width: 1099px), (min-width: 601px) and (max-height: 639px) {
+  .quest-way {
+    top: 72px;
+  }
+}
 @media (max-width: 850px) {
   .travel-layout,
   .play-layout {
@@ -508,6 +515,9 @@
   .quest-locator,
   .minimap {
     display: none;
+  }
+  .quest-way {
+    top: 56px;
   }
   .map-location {
     top: 16px;

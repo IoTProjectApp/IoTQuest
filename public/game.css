@@ -1078,6 +1078,7 @@ progress::-moz-progress-bar {
 .map-location,
 .return-btn,
 .quest-locator,
+.quest-way,
 .minimap,
 .dpad button,
 .area-marker,
@@ -1093,6 +1094,7 @@ progress::-moz-progress-bar {
 .map-location,
 .return-btn,
 .quest-locator,
+.quest-way,
 .minimap,
 .dpad {
   position: absolute;
@@ -1156,7 +1158,8 @@ progress::-moz-progress-bar {
   border-top: 1px solid var(--line);
 }
 .map-location,
-.return-btn {
+.return-btn,
+.quest-way {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1176,8 +1179,31 @@ progress::-moz-progress-bar {
   top: 16px;
   left: 16px;
 }
-.return-btn:hover {
+.return-btn:hover,
+.quest-way:hover {
   background: var(--raised);
+}
+/* The way to the quest while walking: which way, where and how far. */
+.quest-way {
+  top: 16px;
+  left: 16px;
+}
+.quest-way[hidden] {
+  display: none;
+}
+.quest-way-arrow {
+  display: grid;
+  color: var(--accent-ink);
+}
+.quest-way.here .quest-way-arrow {
+  display: none;
+}
+.quest-way small {
+  min-width: 40px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .quest-locator {
   top: 16px;
@@ -1260,6 +1286,25 @@ progress::-moz-progress-bar {
   border-radius: 50%;
   background: var(--accent);
   transform: translate(-50%, -50%);
+}
+/* The quest's place: a pin's ring, or fainter at the map's edge when it is further off. */
+.minimap b {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: #ededed;
+  box-shadow: 0 0 0 1px #141415;
+  transform: translate(-50%, -50%);
+}
+.minimap b[hidden] {
+  display: none;
+}
+.minimap b.beyond {
+  width: 8px;
+  height: 8px;
+  border-width: 2px;
 }
 .dpad {
   right: 128px;
@@ -1434,7 +1479,16 @@ progress::-moz-progress-bar {
   display: none;
 }
 .world.sky-view
-  :is(.map-layer, .dpad, .minimap, .quest-locator, .map-location, #roofToggle, #followCamera) {
+  :is(
+    .map-layer,
+    .dpad,
+    .minimap,
+    .quest-locator,
+    .quest-way,
+    .map-location,
+    #roofToggle,
+    #followCamera
+  ) {
   display: none;
 }
 

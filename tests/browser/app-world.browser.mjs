@@ -336,6 +336,23 @@ test('the technician walks out of the gate into the town, and the map follows', 
   assert.ok(map.streets > 20);
   assert.equal(map.dot, '50%');
   assert.equal(map.followed, 'true');
+  // An arrow leads back to the quest, whose place is marked on the map.
+  assert.match(
+    await page.getAttribute('#questWay', 'aria-label'),
+    /^Quest: Garden path, \d+ m, .+\. Go straight there$/,
+  );
+  assert.ok(await page.locator('#questWay').isVisible());
+  assert.ok(await page.locator('#miniQuest').isVisible());
+  // The world has grown for the walk; the first click at the workbench counts, and gives it back
+  // its room.
+  assert.equal(await page.getAttribute('#splitHandle', 'aria-valuenow'), '80');
+  await page.locator('[data-tab="wiring"]').click();
+  assert.equal(await page.getAttribute('#splitHandle', 'aria-valuenow'), '60');
+  assert.ok(await page.locator('[data-tab="wiring"].selected').isVisible());
+  await page.locator('#questWay').click();
+  await page.waitForFunction(
+    () => document.getElementById('location').textContent.trim() === 'Garden path',
+  );
   assert.deepEqual(errors, []);
   await page.close();
 });

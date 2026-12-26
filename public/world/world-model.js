@@ -370,6 +370,7 @@ export function createWorldModel(variant = {}) {
   for (const x of [8.7, 11]) {
     tag('garden/greenhouse-bed#');
     box(x, 0.38, -7.2, 1.45, 0.42, 3.4, '#b99468');
+    box(x, 0.59, -7.2, 1.25, 0.03, 3.2, '#746a47', { surface: 'soil' });
     for (let i = 0; i < 3; i++) plant(x, -8.35 + i * 1.12, 0.75, 0.59);
   }
   // Tank, inlet pipe, visible water volume, pump, and irrigation pipes.
@@ -415,9 +416,17 @@ export function createWorldModel(variant = {}) {
   ]) {
     tag('garden/lantern#');
     cylinder(x, 0.55, z, 0.055, 1.05, '#65735c');
-    box(x, 1.2, z, 0.34, 0.42, 0.34, '#62725d');
-    lamps.push(box(x, 1.2, z, 0.24, 0.3, 0.24, '#e3d1a1'));
-    mesh('cone', [x, 1.51, z], [0.46, 0.2, 0.46], '#57694f');
+    // Open on every side, for the light to come out.
+    for (const y of [1.02, 1.385]) box(x, y, z, 0.32, 0.035, 0.32, '#3f4d40');
+    for (const [dx, dz] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ])
+      box(x + dx * 0.14, 1.2, z + dz * 0.14, 0.026, 0.35, 0.026, '#3f4d40');
+    lamps.push(box(x, 1.2, z, 0.2, 0.31, 0.2, '#e3d1a1'));
+    mesh('cone', [x, 1.49, z], [0.46, 0.18, 0.46], '#3f4d40');
     shadow(x, z, 0.55, 0.55);
   }
   // Fence (post-and-rail, white pickets, a stone wall, a hedge or farm wire) and the entrance gate

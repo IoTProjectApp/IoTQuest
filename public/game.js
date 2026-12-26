@@ -30,7 +30,7 @@ import {
 import { localSkyDate, DEFAULT_OBSERVER } from './world/astronomy.js';
 import { Runtime } from './sim/runtime.js';
 import { World3D } from './world/world3d.js';
-import { toWorld, fromWorld } from './world/world-math.js';
+import { toWorld, fromWorld, deviceState } from './world/world-math.js';
 import { visitRequest, visitEntry, stepToward } from './people/household-visits.js';
 import { ADC_SIGNALS, ADC_SCALE, outputLevel } from './sim/signals.js';
 import { catalogueEnvMeta, catalogueToggles } from './quests/catalogue-devices.js';
@@ -83,6 +83,8 @@ import { boardPanelHTML } from './ui/board-view.js';
 import { technicianLook } from './people/character-outfits.js';
 import { townMap, mapOffset, MAP_SCALE } from './ui/town-map.js';
 import { questWay, inMetres, onMap } from './ui/quest-way.js';
+import { sensorReading, outputReading, wireRows, controllerRows } from './ui/device-card.js';
+import { wireStates } from './sim/pins.js';
 import {
   parseQuestFile,
   loadCustomQuests,
@@ -201,6 +203,9 @@ const activeMissions = () => {
 };
 let activeFault = null,
   selectedDevice = null,
+  // The device whose card is open, and what had the keyboard's focus before.
+  cardFor = null,
+  cardOpener = null,
   lastInputs = {},
   outputKinds = {},
   // The full scale of each output's last write (1 digital, 255 analogWrite, 1023 duty, ...).
@@ -1278,6 +1283,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (!e.repeat) world3d?.jump();
   }
+  if (e.key === 'Escape' && !$('modal').open) hideDevice();
   if (e.key.toLowerCase() === 'e' && !$('modal').open) {
     e.preventDefault();
     interact();
@@ -1300,6 +1306,7 @@ function walk(dt) {
     if (now - at > TAP_MS) pressed.delete(dir);
   }
   if (!ways.size && !world3d.underWay) return;
+  if (ways.size) hideDevice();
   const { x, y } = state.player;
   state.player = world3d.steer(state.player, [...ways], dt, { reduced: state.reduced });
   if (state.player.x === x && state.player.y === y) return;
@@ -2791,6 +2798,7 @@ function renderSituation(needs = currentNeeds()) {
     : '';
 }
 function updateReadings() {
+  updateDeviceCard();
   checkSituation();
   const dark = isNight();
   $('dayLabel').textContent = dark ? 'Nighttime' : 'Daytime';
@@ -4735,8 +4743,74 @@ function updateLabViews() {
   if (tab === 'circuit') updateCircuit(labContext());
   if (tab === 'resources') updateResourcesPanel(labContext());
 }
+// What a device reads or does just now, as it is said on its name and on its card.
+function readingOf(d) {
+  return d.output
+    ? outputReading(d, deviceState(d, outputs, state.env, outputScales))
+    : sensorReading(d, state.env, lastInputs[d.pin], envMeta[d.signal]);
+}
+// Close up to a device in the world ('controller' for the board), with its card beside it (cardFor,
+// cardOpener).
+function showDevice(id, { focus = false } = {}) {
+  const d = project().devices.find((d) => d.id === id);
+  if (!world3d?.inspect?.(id)) return false;
+  if (!cardFor) cardOpener = document.activeElement?.id;
+  cardFor = id;
+  if (d) selectedDevice = id;
+  $('deviceCardIcon').innerHTML = d ? deviceIcon(id) : icon('cpu');
+  if (d) $('deviceCardName').textContent = d.name;
+  $('deviceCardAbout').textContent = d
+    ? d.desc
+    : 'Runs your program. Every device is wired to one of its pins.';
+  $('deviceCardCode').hidden = !d;
+  $('deviceCard').hidden = false;
+  controlBoxes = null;
+  updateDeviceCard();
+  // Chosen in the world: the world takes the room.
+  if (focus) {
+    giveRoom(true);
+    $('deviceCardClose').focus?.({ preventScroll: true });
+  }
+  return true;
+}
+function hideDevice() {
+  if (!cardFor) return;
+  cardFor = null;
+  const within = $('deviceCard').contains?.(document.activeElement);
+  $('deviceCard').hidden = true;
+  controlBoxes = null;
+  world3d?.leaveDevice?.();
+  if (strolled <= STROLL) giveRoom(false);
+  if (within) ($(cardOpener) || $('worldCanvas'))?.focus?.({ preventScroll: true });
+}
+function updateDeviceCard() {
+  if (!cardFor) return;
+  const { devices } = project(),
+    d = devices.find((d) => d.id === cardFor),
+    states = wireStates(devices, state.board);
+  if (!d) {
+    if (cardFor !== 'controller' || !devices.length) return hideDevice();
+    const right = states.filter((s) => s.ok).length;
+    $('deviceCardName').textContent = state.board + ' controller';
+    $('deviceCardReading').textContent = running ? 'Running' : 'Not running';
+    $('deviceCardRaw').textContent = right + ' of ' + devices.length + ' wired correctly';
+    if (setHTML($('deviceCardPins'), controllerRows(devices, states)))
+      document
+        .querySelectorAll('[data-card-device]')
+        .forEach((b) => (b.onclick = () => showDevice(b.dataset.cardDevice, { focus: true })));
+    return;
+  }
+  const reading = readingOf(d);
+  $('deviceCardReading').textContent = reading.text;
+  $('deviceCardRaw').textContent = reading.raw === undefined ? '' : reading.raw + ' on the pin';
+  setHTML($('deviceCardPins'), wireRows(d, states[devices.indexOf(d)]));
+}
+$('deviceCardClose').onclick = hideDevice;
+$('deviceCardWiring').onclick = () => switchTab('wiring');
+$('deviceCardCode').onclick = () => selectDevice(cardFor);
 function selectDevice(id) {
   selectedDevice = id;
+  if (id !== cardFor) showDevice(id);
   switchTab('circuit');
   $('benchContent').scrollIntoView({
     behavior: state.reduced ? 'auto' : 'smooth',
@@ -5123,6 +5197,8 @@ const NAMED_WITHIN = 14;
 // And how near a place is for its mark to show: further off, only the quest's does.
 const MARKED_WITHIN = 40;
 function projectWorldLabels(engine) {
+  // Any other view ends the close-up.
+  if (cardFor && !engine.inspecting) hideDevice();
   showQuestWay(engine);
   if (view !== 'sky' && !$('modal').open) {
     const near = talkTarget(engine);
@@ -5180,6 +5256,8 @@ function projectWorldLabels(engine) {
   const place = (el, p, priority, { maxDisplacement, nudge, keepInView, quiet } = {}) => {
     if (!el) return;
     const v = engine.project(p);
+    // Close up to a device only that one is named.
+    if (engine.inspecting && el.id !== 'world-target-' + engine.inspecting) v.visible = false;
     // Ahead but out of the picture: named at the edge nearest to it, so it can still be chosen.
     if (keepInView && v.ahead) {
       v.visible = true;
@@ -5233,9 +5311,16 @@ function projectWorldLabels(engine) {
         quiet: ['world', 'landscape'].includes(view) && a[0] !== mission().area ? 'pointed' : false,
       });
   }
-  const targets = world3d?.deviceObjects || [];
-  if ($('deviceWorldTargets').dataset.signature !== targets.map((r) => r.device.id).join(',')) {
-    $('deviceWorldTargets').dataset.signature = targets.map((r) => r.device.id).join(',');
+  const targets = [...(world3d?.deviceObjects || [])];
+  if (world3d?.wiring)
+    targets.push({
+      device: { id: 'controller', name: state.board },
+      focus: world3d.wiring.focus,
+      above: 0.36,
+    });
+  const named = targets.map((r) => r.device.id + ':' + r.device.name).join(',');
+  if ($('deviceWorldTargets').dataset.signature !== named) {
+    $('deviceWorldTargets').dataset.signature = named;
     $('deviceWorldTargets').innerHTML = targets
       .map(
         (r) =>
@@ -5245,16 +5330,21 @@ function projectWorldLabels(engine) {
           esc(r.device.id) +
           '">' +
           esc(r.device.name) +
-          '</button>',
+          '<b></b></button>',
       )
       .join('');
     document
       .querySelectorAll('[data-world-device]')
-      .forEach((b) => (b.onclick = () => selectDevice(b.dataset.worldDevice)));
+      .forEach((b) => (b.onclick = () => showDevice(b.dataset.worldDevice, { focus: true })));
   }
   // Device labels go last: several devices at one installation point fan out instead of piling up.
-  for (const r of targets)
-    place($('world-target-' + r.device.id), [r.face.pos[0], r.face.pos[1] + 0.2, r.face.pos[2]], 4);
+  for (const r of targets) {
+    const el = $('world-target-' + r.device.id),
+      says = ' ' + (r.device.id === 'controller' ? '' : readingOf(r.device).text),
+      reading = el?.lastElementChild;
+    if (reading && reading.textContent !== says) reading.textContent = says;
+    place(el, [r.focus[0], r.focus[1] + (r.above ?? 0.2), r.focus[2]], 4);
+  }
   const p = toWorld(state.player);
   p[1] = 1.95 + (engine.model.floorHeight?.(p[0], p[2]) || 0);
   place($('player'), p, 1);
@@ -5445,6 +5535,7 @@ function worldControlBoxes(engine) {
         '.camera-bar',
         '.quest-locator',
         '.quest-way',
+        '.device-card',
         '.return-btn',
         '.map-tools',
         '.map-location',
@@ -5493,6 +5584,7 @@ function startWorld(createRenderer) {
         speed,
         areas: allAreas(),
         running,
+        board: state.board,
         communityMission: isNativeCommunityProject(),
         locationId: state.activeLocation,
         visible: !state.travelScreen,

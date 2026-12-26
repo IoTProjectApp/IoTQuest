@@ -464,10 +464,16 @@ test('irrigation particles, tank gauge, plants and gate respond to live simulati
   world.render(2, 0.016);
   assert.ok(world.deviceObjects[0].parts.every((p) => p.opacity === 0));
   assert.ok(world.model.dynamic.tankGauge.size[1] < 0.03);
-  assert.equal(world.model.plants[0].leaves[0].color, '#b6a369');
+  // The plants dry out over a few seconds, not from one frame to the next.
+  const [leaf] = world.model.plants[0].leaves,
+    height = leaf.pos[1];
+  assert.notEqual(leaf.color, '#b6a369');
   state.outputs = {};
   world.render(3, 0.016);
   assert.equal(world.model.dynamic.gateCollider.disabled, false);
+  for (let i = 0; i < 400; i++) world.animate(world.getState(), 3 + i / 60, 1 / 60);
+  assert.equal(leaf.color, '#b6a369');
+  assert.ok(leaf.pos[1] < height - 0.05, 'and hang their leaves');
 });
 test('reduced motion stops rotating fan blades and rainfall while retaining output indicators', () => {
   const { world, state } = renderer();

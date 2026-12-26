@@ -1,3 +1,4 @@
+import { breezeAt } from './living-results.js';
 import { color } from './world-renderer-webgl.js';
 
 // Small movement the detailed renderer adds round the camera: clothes tumbling in the washing
@@ -168,7 +169,8 @@ export class AmbientLife {
     for (const m of this.machines) if (away(m, eye) < NEAR * 1.5) this.fan(m, t);
     for (const m of this.cups) if (away(m, eye) < NEAR / 2) this.steam(m, t);
     for (const p of this.plants) if (away(p, eye) < NEAR) this.houseplant(p);
-    for (const m of this.curtains) if (away(m, eye) < NEAR) this.dress(m);
+    for (const m of this.curtains)
+      if (away(m, eye) < NEAR) this.dress(m, breezeAt(frame.breezes, m.pos), t);
     if (frame.day > 0.35 && !(frame.rain > 4))
       this.beds.forEach((m, i) => away(m, eye) < NEAR * 0.7 && this.flutter(m, t, i));
     const hours = hoursThere(frame.when);
@@ -286,7 +288,8 @@ export class AmbientLife {
       { rotation: [0, x * 3 + z, 0], surface: 'foliage', roughness: 3.4 },
     );
   }
-  dress(m) {
+  // blown: how hard a fan blows at them, 0–1.
+  dress(m, blown = 0, t = 0) {
     const [w, h, d] = m.size,
       wide = w > d,
       long = Math.max(w, d) + 0.3,
@@ -301,14 +304,20 @@ export class AmbientLife {
       surface: 'timber',
     });
     for (const side of [-1, 1]) {
-      const width = 0.36;
-      this.add(
-        'box',
-        at(side * (long / 2 - width / 2 - 0.03), 0.02),
-        wide ? [width, h + 0.14, 0.05] : [0.05, h + 0.14, width],
-        '#d9cdb4',
-        { surface: 'fabric', soft: 'curtain' },
-      );
+      const width = 0.36,
+        tall = h + 0.14,
+        // Out from the rail it hangs on, in gusts.
+        gust = blown
+          ? blown * (0.42 + 0.2 * Math.sin(t * 2.6 + side) + 0.1 * Math.sin(t * 5.3 + side * 2))
+          : 0,
+        swing = gust * Math.sign(inside),
+        hang = at(side * (long / 2 - width / 2 - 0.03), 0.02 + (tall / 2) * (1 - Math.cos(swing)));
+      hang[wide ? 2 : 0] += Math.sin(swing) * (tall / 2);
+      this.add('box', hang, wide ? [width, tall, 0.05] : [0.05, tall, width], '#d9cdb4', {
+        surface: 'fabric',
+        soft: 'curtain',
+        rotation: wide ? [-swing, 0, 0] : [0, 0, swing],
+      });
     }
   }
   // A clock with hands, facing along x one way or the other.

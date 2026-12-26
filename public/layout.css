@@ -487,6 +487,27 @@
   .world {
     aspect-ratio: 0.92;
   }
+  /* There is no room for the card beside a device, so it stands under the view. */
+  .world:not(:fullscreen):has(.device-card:not([hidden])) {
+    aspect-ratio: auto;
+  }
+  .world:not(:fullscreen):has(.device-card:not([hidden])) #worldCanvas {
+    position: relative;
+    height: auto;
+    aspect-ratio: 0.92;
+  }
+  .world:not(:fullscreen) .device-card:not([hidden]) {
+    position: relative;
+    inset: auto;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .world:not(:fullscreen):has(.device-card:not([hidden])) :is(.camera-bar, .dpad) {
+    display: none;
+  }
   .world-panel .world-tabs {
     width: 100%;
   }

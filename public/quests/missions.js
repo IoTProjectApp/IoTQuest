@@ -1,3 +1,4 @@
+import { pinFaults } from '../sim/pins.js';
 import { communityComponents, communityQuests } from './community-quests.js';
 import { sectionQuests } from './section-quests.js';
 import { weatherQuests } from './weather-quests.js';
@@ -459,27 +460,7 @@ export function validate(devices, board) {
     if (!d.power || !d.ground) errors.push(d.name + ': connect 3.3 V and GND.');
     if (used.has(d.pin)) errors.push('GPIO ' + d.pin + ' has a conflict. Assign a different pin.');
     used.add(d.pin);
-    const allowed =
-      board === 'ESP32'
-        ? [
-            0, 2, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33, 34, 35, 36,
-            39,
-          ]
-        : // The Pico's header has GP0–GP22 and GP26–GP28. GP23–GP25 are used on the board
-          // itself (power supply control, USB sensing and the onboard LED).
-          [...Array.from({ length: 23 }, (_, i) => i), 26, 27, 28];
-    if (!allowed.includes(d.pin))
-      errors.push(
-        'GPIO ' +
-          d.pin +
-          ' is unavailable on ' +
-          board +
-          (board === 'ESP32' ? '.' : ': use a header pin, GP0–GP22 or GP26–GP28.'),
-      );
-    if (d.output && board === 'ESP32' && d.pin >= 34)
-      errors.push('GPIO ' + d.pin + ' is input-only on ESP32.');
-    if (d.analog && !(board === 'ESP32' ? [32, 33, 34, 35, 36, 39] : [26, 27, 28]).includes(d.pin))
-      errors.push(d.name + ' needs an ADC pin.');
+    errors.push(...pinFaults(d, board));
     if (d.resistor && !d.resistorConnected)
       errors.push(d.name + ': connect the ' + d.resistor + ' resistor.');
   }

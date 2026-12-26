@@ -2,8 +2,9 @@
 // (editor/workspaces/world-builder), shared with the game, which plays saved worlds (world.html).
 // Covers Ready-made buildings, Modular construction parts, Furniture & decor, Infrastructure,
 // Nature & vegetation, and IoT components. Free of DOM so it runs under Node.
-import { components } from '../quests/missions.js';
+import { baseEnv, components } from '../quests/missions.js';
 import { addDeviceDetails } from '../world/device-objects.js';
+import { deviceState } from '../world/world-math.js';
 import { buildTree, buildCrop } from '../world/vegetation.js';
 
 export const ARCHITECTURAL_STYLES = {
@@ -1707,33 +1708,14 @@ export function buildAssetInstance(model, obj, options = {}) {
       comp.output && props.pin !== null && props.pin !== undefined
         ? (deviceOutputs[props.pin] || 0) > 0
         : false;
-    // Pedestal + holder + status face, matching IoTQuest's addDeviceDetails convention
-    const post = addPart('cylinder', [0, 0.22, 0], [0.07, 0.44, 0.07], '#687d7a');
-    const holder = addPart(
-      'box',
-      [0, 0.54, 0.06],
-      [0.28, 0.28, 0.08],
-      comp.output ? '#cad4cf' : '#38675d',
-      { rounded: true },
-    );
-    const face = addPart(
-      'box',
-      [0.075, 0.656, 0.06],
-      [0.06, 0.025, 0.04],
-      isActive ? '#5fd38a' : '#7b8c88',
-      { emission: isActive ? 0.85 : 0.1 },
-    );
-    const record = {
-      device: { ...comp, pin: props.pin ?? 0 },
-      x: ox,
-      z: oz,
-      post,
-      holder,
-      face,
-      parts,
-    };
+    // The same body the game gives it (world/device-objects.js), standing on its own.
+    const device = { ...comp, pin: props.pin ?? 0 },
+      record = { device, x: ox, z: oz, parts: [] };
     const beforeCount = model.objects.length;
     addDeviceDetails(model, record, oy);
+    const s = deviceState(device, isActive ? { [device.pin]: 1 } : {}, baseEnv);
+    for (const update of record.updates)
+      update({ s, env: baseEnv, t: 0, dt: 0, live: true, reduced: true, fanAngle: 0 });
     for (const m of model.objects.slice(beforeCount)) {
       m.wbId = obj.id;
       m.editGroup = obj.id;

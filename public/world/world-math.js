@@ -254,7 +254,8 @@ export function communityRoomBounds(room) {
   if (room[3]?.bounds) return { ...room[3].bounds };
   return { minX: room[1] - 2.29, maxX: room[1] + 2.29, minZ: room[2] - 2.4, maxZ: room[2] + 2.4 };
 }
-export function deviceSpots(devices, areas, colliders = [], rooms = []) {
+// avoid(x, z): places kept for when there is no other, such as the driveway.
+export function deviceSpots(devices, areas, colliders = [], rooms = [], avoid = () => false) {
   const spots = new Map(),
     taken = [],
     floors = new Map();
@@ -292,7 +293,7 @@ export function deviceSpots(devices, areas, colliders = [], rooms = []) {
           !collides(x, z, colliders, DEVICE_RADIUS) &&
           clearPath({ x: cx, z: cz }, { x, z }, colliders)
         )
-          points.push({ x, z, distance });
+          points.push({ x, z, distance: distance + (avoid(x, z) ? 100 : 0) });
       }
     points.sort((p, q) => p.distance - q.distance || p.x - q.x || p.z - q.z);
     const floor = { cx, cz, points };

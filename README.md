@@ -74,6 +74,14 @@ Everyone is dressed for who they are (`public/people/character-outfits.js`, draw
 - **Rooms off a courtyard** are in `court-annex.js`, the round homes in `round-homes.js`, and `settle-furniture.js` stands wall furniture against its wall.
 - **Town doors** (`town-doors.js`): the shop, office, works, civic buildings, gym, dojo, post office and homes have doors made for them (glass, steel, paper screens or timber), which open for the technician and for people about. The shop's follow the program that drives them.
 - **The way to the quest** is worked out in `public/ui/quest-way.js`.
+
+#### Sensors and wiring
+
+- **Bodies** (`device-inputs.js`, `device-outputs.js`, built with `device-kit.js`): each component is modelled on the actual part and moves or glows with what it reads or does. A new component needs an entry in one of the two, or `tests/devices.test.mjs` fails.
+- **Places** (`device-mounts.js`): a device hangs on a free stretch of wall, stands on a post or the floor, or is pushed into a bed's soil, whichever suits it.
+- **Controller and cables** (`device-wiring.js`): the student's own board, pin for pin, with a cable to every device. A wire that is missing hangs loose with a red light on it. The rules are the Wiring tab's (`public/sim/pins.js`).
+- **Close-up** (`close-up.js`, `public/ui/device-card.js`): choosing a device in the world moves the camera to it and shows its reading, its purpose and its pins.
+- **Results** (`living-results.js`): soil darkens when it is watered, thirsty plants lift their leaves again, and curtains blow in the wind of a fan.
 - **Walking** (`walk-ground.js`): what can be stepped onto and what is in the way are read off the pieces the world is drawn from, so something new needs no list. `tests/free-walking.test.mjs` walks from the garden to every place in seven cities, and `tests/houses.test.mjs` checks the doors, driveways and furniture of all of them.
 
 #### Physics

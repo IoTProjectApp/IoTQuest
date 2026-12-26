@@ -342,6 +342,7 @@ uniform vec3 uAmbientGround;
 uniform vec3 uEye;
 uniform float uTime;
 uniform float uWet;
+uniform float uRain;
 uniform float uSnowCover;
 uniform float uHaze;
 uniform float uFogOffset;
@@ -702,7 +703,7 @@ void main() {
           slope = cobble.xy * 2.0 - 1.0; at = vWorld.xz / 2.1; rough = 0.46; strength = 1.2;
         }
       } else if (vMaterial.z > -0.5 && (kind == 3 || kind == 4 || kind == 10)) colour *= uWalls * (1.05 - 0.12 * clamp(light_grey * 2.0, 0.0, 1.0));
-      else if (kind == 0 && face.y > 0.9 && vWorld.y < 0.25) {
+      else if (kind == 0 && vColor.a > 0.99 && face.y > 0.9 && vWorld.y < 0.25 && max(vSize.x, vSize.z) > 0.3) {
         if (vSize.y < 0.06 && light_grey > 0.10) { colour = uMarks * (0.35 + 0.3 * tone); rough = 0.4; }
         else colour *= uWalls * 0.8;
       }
@@ -718,6 +719,21 @@ void main() {
     colour *= 1.0 - up * (0.42 + hollow * 0.25);
     rough = mix(rough, mix(0.34, 0.05, hollow), up * (kind == 1 ? 0.45 : 0.92));
     N = normalize(mix(N, face, up * hollow * 0.94));
+    // Rings spread where drops land, on the puddles most.
+    float splash = uRain * up * mix(0.22, 1.0, hollow) * smoothstep(26.0, 9.0, away);
+    if (splash > 0.01 && kind != 1 && kind != 9) {
+      vec2 push = vec2(0.0);
+      for (int i = 0; i < 3; i++) {
+        vec2 q = vWorld.xz * 3.1 + float(i) * vec2(0.37, 0.71), cell = floor(q);
+        float seed = hash2(cell + float(i) * 19.0), age = uTime * 1.35 + seed * 7.0, turn = floor(age);
+        age -= turn;
+        if (hash2(cell + turn * 3.7 + float(i)) > uRain) continue;
+        vec2 from = fract(q) - 0.5 - (vec2(hash2(cell + turn), hash2(cell + turn + 5.0)) - 0.5) * 0.4;
+        float r = length(from), ring = r - age * 0.34;
+        push += from / max(r, 1e-3) * sin(ring * 52.0) * smoothstep(0.09, 0.0, abs(ring)) * (1.0 - age) * (1.0 - age);
+      }
+      N = normalize(N + vec3(push.x, 0.0, push.y) * splash * 0.55);
+    }
   }
   #endif
   if (uSnowCover > 0.01 && outdoors) {
@@ -982,6 +998,17 @@ void main() {
     hidden += f * f * max(0.0, dot(v, n) - 0.012 * uRadius - depth * 0.0012) / (sqrt(vv) * 0.9 + uRadius * 0.04);
   }
   float open = clamp(1.0 - hidden * 2.3 / float(TAPS), 0.0, 1.0);
+  // Closer in again, for the dark line where a thing stands on the ground.
+  float tight = uRadius * 0.28, near_by = max(reach * 0.28, uPixel.y * 2.5), touching = 0.0;
+  const int CLOSE = 7;
+  for (int i = 0; i < CLOSE; i++) {
+    float t = (float(i) + 0.7) / float(CLOSE), a = turn + 2.0 + t * 6.2832 * 2.0;
+    vec2 q = vUv + vec2(cos(a) * uTan.y / uTan.x, sin(a)) * near_by * t;
+    vec3 v = place(q, eyeDepth(q)) - p;
+    float vv = dot(v, v), f = max(0.0, 1.0 - vv / (tight * tight));
+    touching += f * max(0.0, dot(v, n) - 0.02 * tight - depth * 0.0012) / (sqrt(vv) + tight * 0.05);
+  }
+  open *= clamp(1.0 - touching * 1.5 / float(CLOSE), 0.35, 1.0);
   outColor = vec4(mix(open, 1.0, smoothstep(uFade * 0.6, uFade, depth)), depth, 0.0, 1.0);
 }`;
 export const OCCLUSION_BLUR = `${SCREEN_HEAD}

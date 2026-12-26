@@ -21,7 +21,7 @@ import {
   isHousehold,
 } from '../public/people/section-residents.js';
 import { HOME_AREAS } from '../public/world/home-areas.js';
-import { toWorld, fromWorld } from '../public/world/world-math.js';
+import { toWorld, fromWorld, deviceState } from '../public/world/world-math.js';
 import { bridgeX, COURT, LANDMARK_AREA, landmarkPlace } from '../public/world/landmark-places.js';
 import { visitRequest, visitEntry, stepToward } from '../public/people/household-visits.js';
 import { ADC_SIGNALS, ADC_SCALE, outputLevel } from '../public/sim/signals.js';
@@ -99,6 +99,13 @@ import { advancedMenu } from '../public/sim/advanced-tools.js';
 import { weatherHTML } from '../public/ui/travel.js';
 import { townMap, mapOffset, MAP_SCALE } from '../public/ui/town-map.js';
 import { questWay, inMetres, onMap } from '../public/ui/quest-way.js';
+import {
+  sensorReading,
+  outputReading,
+  wireRows,
+  controllerRows,
+} from '../public/ui/device-card.js';
+import { wireStates } from '../public/sim/pins.js';
 import { esc, setHTML } from '../public/game/html.js';
 import { sanitizeSaved, sanitizeEvidence } from '../public/game/persistence.js';
 import { highlight } from '../public/sim/syntax-highlight.js';
@@ -412,6 +419,12 @@ function harness(
     questWay,
     inMetres,
     onMap,
+    sensorReading,
+    outputReading,
+    wireRows,
+    controllerRows,
+    wireStates,
+    deviceState,
     esc,
     setHTML,
     sanitizeSaved,
@@ -502,7 +515,7 @@ function harness(
   });
   vm.runInContext(
     source.replace(/^import [^;]*;\n/gm, '') +
-      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,giveRoom,showOnMinimap,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup};',
+      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,giveRoom,showOnMinimap,showDevice,hideDevice,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup};',
     ctx,
   );
   return {
@@ -2602,6 +2615,41 @@ test('the way to the quest is shown while walking: arrow, distance and a mark on
   h.api.projectWorldLabels(world);
   assert.equal($('questWay').hidden, true);
   assert.equal($('miniQuest').hidden, true);
+});
+test('a device chosen in the world is seen close up, with what it reads and how it is wired', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    $ = (id) => h.document.getElementById(id);
+  h.api.state.travelScreen = false;
+  h.api.project().devices = defaults(['ldr', 'led'], 'ESP32').map((d) =>
+    d.id === 'led' ? { ...d, ground: false } : d,
+  );
+  world.syncDevices(world.getState());
+  h.api.projectWorldLabels(world);
+  assert.equal(h.api.showDevice('pump'), false, 'not installed');
+  assert.equal(h.api.showDevice('led'), true);
+  assert.equal(world.inspecting, 'led');
+  assert.equal($('deviceCard').hidden, false);
+  assert.equal($('deviceCardName').textContent, 'Path lights');
+  assert.equal($('deviceCardReading').textContent, 'Off');
+  assert.match($('deviceCardPins').innerHTML, /loose[^]*Ground[^]*Loose/);
+  h.api.showDevice('ldr');
+  assert.match($('deviceCardReading').textContent, /^\d+%$/);
+  assert.match($('deviceCardRaw').textContent, /^\d+ on the pin$/);
+  assert.doesNotMatch($('deviceCardPins').innerHTML, /loose/);
+  // The board says how many are right.
+  h.api.showDevice('controller');
+  assert.equal($('deviceCardRaw').textContent, '1 of 2 wired correctly');
+  assert.match($('deviceCardPins').innerHTML, /Light sensor|Sunlight|light/i);
+  assert.equal($('deviceCardName').textContent, 'ESP32 controller');
+  $('deviceCardClose').click();
+  assert.equal(world.inspecting, null);
+  assert.equal($('deviceCard').hidden, true);
+  // Any other view closes the card as well.
+  h.api.showDevice('ldr');
+  h.api.changeView('house');
+  h.api.projectWorldLabels(world);
+  assert.equal($('deviceCard').hidden, true);
 });
 test('out walking only near places are marked, and the quest’s however far', () => {
   const h = harness(),

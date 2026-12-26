@@ -36,7 +36,7 @@ const { MAX_LAMPS, LIGHT_POOL, PETAL, PAINT, STEAM, SCREEN, SCREENS } = SHADERS;
 export const LEVELS = [
   { scale: 1, samples: 4, shadow: 2048, occlusion: true, bloom: true, grass: 230 },
   { scale: 0.8, samples: 4, shadow: 2048, occlusion: true, bloom: true, grass: 150 },
-  { scale: 0.7, samples: 2, shadow: 1024, occlusion: false, bloom: true, grass: 0 },
+  { scale: 0.7, samples: 2, shadow: 1024, occlusion: true, bloom: true, grass: 0 },
   { scale: 0.55, samples: 0, shadow: 1024, occlusion: false, bloom: false, grass: 0 },
 ];
 
@@ -250,6 +250,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     if (sunShadowMaterial) sunShadowMaterial.visible = !this.detailed;
     shadowMaterial.opacity = this.detailed ? 0.12 : 0.22;
     if (this.farLight) this.farLight.castShadow = false;
+    for (const lamp of this.lampLights || []) lamp.intensity = 0;
     if (this.sky) this.sky.visible = this.detailed;
     if (this.grass) this.grass.visible = this.fall.visible = false;
     if (!this.detailed) this.realm?.hide();
@@ -279,6 +280,9 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     this.life = new AmbientLife();
     this.farLight = new THREE.DirectionalLight(0xffffff, 0);
     this.scene.add(this.farLight, this.farLight.target);
+    // For people, whose own materials three.js lights. Always as many: their shaders count them.
+    this.lampLights = Array.from({ length: 4 }, () => new THREE.PointLight(0xffffff, 0, 5, 1));
+    this.world.add(...this.lampLights);
     const broad = leafTexture(this.three);
     this.leaf = {
       crown: broad,
@@ -298,6 +302,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       uAmbientSky: vec3(),
       uAmbientGround: vec3(),
       uWet: value(0),
+      uRain: value(0),
       uSnowCover: value(0),
       uHaze: value(0),
       uFogOffset: value(0),
@@ -934,6 +939,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     u.uAmbientSky.value.set(...light.ambientSky);
     u.uAmbientGround.value.set(...light.ambientGround);
     u.uWet.value = frame.snow ? 0 : frame.wet;
+    u.uRain.value = frame.snow || frame.still ? 0 : Math.min(1, (frame.rain || 0) / 55);
     u.uSnowCover.value = frame.snow ? Math.min(1, 0.55 + (frame.rain || 0) / 60) : 0;
     // Heavy rain hides the distance too.
     u.uHaze.value = Math.max(frame.haze, Math.min(0.3, (frame.rain || 0) / 220));
@@ -955,6 +961,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       u.uLamps.value[i].set(...lamp.pos, lamp.range ?? 5.5);
       u.uLampColor.value[i].set(...lamp.color.slice(0, 3).map((v) => v ** 1.7));
     });
+    this.lightPeople(frame);
     // The same sun and sky for the people; three.js divides by π where the world's shader does not.
     this.sunLight.color.setRGB(...light.light);
     this.sunLight.intensity = Math.PI;
@@ -966,6 +973,26 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       person.receives = true;
       person.root.traverse((o) => o.isMesh && (o.receiveShadow = true));
     }
+  }
+  // The lamps nearest to what is looked at light the people there too, much as the shader has them
+  // light everything else.
+  lightPeople({ lights, camera }) {
+    const { target } = camera,
+      far = ({ pos }) =>
+        Math.hypot((camera.mirrored ? -1 : 1) * pos[0] - target[0], pos[2] - target[2]),
+      near = [...lights].sort((a, b) => far(a) - far(b));
+    this.lampLights.forEach((light, i) => {
+      const lamp = near[i],
+        // Faded out by the distance at which another lamp might take its place.
+        seen = lamp ? clamp01((18 - far(lamp)) / 6) : 0;
+      light.intensity = 0;
+      if (!seen) return;
+      const range = lamp.range ?? 5.5;
+      light.position.set(...lamp.pos);
+      light.distance = range;
+      light.color.setRGB(...lamp.color.slice(0, 3).map((v) => v ** 1.7));
+      light.intensity = 0.19 * range * range * seen;
+    });
   }
   resize({ pixelWidth, pixelHeight }) {
     const { scale, samples } = LEVELS[this.level],

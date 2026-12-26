@@ -65,10 +65,22 @@ const PATHS = {
   code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
   grass:
     '<path d="M3 20h18"/><path d="M6 20c0-4-.8-7-2.6-9.5M10 20c0-5.5.8-9.5 3-13M14 20c.3-4.5 2-7.5 5-9M17.5 20c0-2.5-.3-4.5-1.3-6.5"/>',
+  unlock:
+    '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 7.6-1.7"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  minus: '<path d="M5 12h14"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  car: '<path d="M4 16.5v-3.8l2.2-5A2 2 0 0 1 8 6.5h8a2 2 0 0 1 1.8 1.2l2.2 5v3.8Z"/><path d="M4 12.5h16M4 16.5V19h2.5v-2.5M17.5 16.5V19H20v-2.5M7.5 14.6h.01M16.5 14.6h.01"/>',
+  paw: '<path d="M12 12.5c-2.6 0-5 2.6-5 5 0 1.6 1.2 2.5 2.6 2.5 1 0 1.6-.4 2.4-.4s1.4.4 2.4.4c1.4 0 2.6-.9 2.6-2.5 0-2.4-2.4-5-5-5Z"/><ellipse cx="5.6" cy="11.6" rx="1.6" ry="2.1"/><ellipse cx="9.6" cy="7" rx="1.6" ry="2.3"/><ellipse cx="14.4" cy="7" rx="1.6" ry="2.3"/><ellipse cx="18.4" cy="11.6" rx="1.6" ry="2.1"/>',
+  flower:
+    '<circle cx="12" cy="8.5" r="2"/><path d="M12 6.5a2.6 2.6 0 1 1 1.9 1.4 2.6 2.6 0 1 1-1.2 2.4 2.6 2.6 0 1 1-2.6-1 2.6 2.6 0 1 1 1.9-2.8Z"/><path d="M12 13.5V21M12 18c-2.5 0-4-1-4.5-3M12 19.5c2.2 0 3.6-.9 4.2-2.6"/>',
+  castle:
+    '<path d="M4 21V9h2.5v2H9V9h6v2h2.5V9H20v12H4Z"/><path d="M9 9V5.5L12 3l3 2.5V9M10 21v-4a2 2 0 0 1 4 0v4"/>',
+  wall: '<path d="M3 5h18v14H3Z"/><path d="M3 9.7h18M3 14.3h18M9 5v4.7M15 5v4.7M6 9.7v4.6M12 9.7v4.6M18 9.7v4.6M9 14.3V19M15 14.3V19"/>',
   folder:
     '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2.5h8.7A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z"/>',
 };
 
 export function icon(name, size = 18) {
-  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] || ''}</svg>`;
 }

@@ -285,7 +285,7 @@ export function mountPeople(app) {
       ctx.arc(px, py, 3, 0, Math.PI * 2);
       ctx.fill();
     }
-    const accent = colour('--accent') || '#4f9cf9',
+    const accent = colour('--accent') || '#f28c28',
       danger = colour('--danger') || '#ef6b6b';
     const own = people.person(view.id),
       routine = people.routine(view.id),

@@ -1165,7 +1165,7 @@ function fall(s, x, y, z, dx, dz, w, drop, theme) {
   );
 }
 
-function floatingIsland(s, theme, { r, seed, ruin = 1, falls = 1, arcade = 0 }) {
+export function floatingIsland(s, theme, { r, seed, ruin = 1, falls = 1, arcade = 0 }) {
   const rand = dice(seed * 53 + 2),
     outline = Array.from({ length: 22 }, (_, i) => {
       const a = (i / 22) * TAU,

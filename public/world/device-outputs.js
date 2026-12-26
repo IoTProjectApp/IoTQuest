@@ -498,6 +498,40 @@ function buzzer(kit) {
     }),
   );
 }
+// A small screen on its board: a heading, a chart and three lines, once it is switched on (offered
+// only by the World Builder).
+function screen(kit) {
+  kit.box(0, 0, 0.02, 0.38, 0.28, 0.018, '#17407a', { rounded: false, ...PLASTIC });
+  for (const x of [-0.172, 0.172])
+    for (const y of [-0.122, 0.122]) kit.can(x, y, 0.031, 0.011, 0.004, SILVER, 'z', STEEL);
+  for (let i = 0; i < 4; i++)
+    kit.box((i - 1.5) * 0.03, 0.152, 0.024, 0.009, 0.04, 0.009, GOLD, STEEL);
+  const glass = kit.box(0, -0.006, 0.036, 0.34, 0.2, 0.014, '#0c0f11', {
+      rounded: false,
+      roughness: 0.1,
+    }),
+    line = (x, y, w, h, color) => [
+      kit.box(kit.hand * x, y, 0.045, w, h, 0.003, '#161b1e', {
+        rounded: false,
+        surface: 'plain',
+      }),
+      color,
+    ],
+    lines = [
+      line(-0.06, 0.066, 0.18, 0.02, '#ffb43a'),
+      line(-0.085, 0.022, 0.13, 0.01, '#8fdcff'),
+      line(-0.1, -0.004, 0.1, 0.01, '#8fdcff'),
+      line(-0.075, -0.03, 0.15, 0.01, '#8fdcff'),
+      ...[0.05, 0.08, 0.055, 0.1, 0.075].map((h, i) =>
+        line(0.05 + i * 0.024, -0.08 + h / 2, 0.015, h, '#5fd38a'),
+      ),
+      line(-0.075, -0.078, 0.15, 0.006, '#4d6b78'),
+    ];
+  kit.record.face = glass;
+  kit.each(({ s }) =>
+    lines.forEach(([part, color]) => glow(part, s.on ? 0.9 : 0, color, '#161b1e')),
+  );
+}
 const wall = (build, half) => ({ wants: 'wall', half, build }),
   post = (build) => ({ wants: 'post', build }),
   floor = (build, half) => ({ wants: 'floor', half, build });
@@ -535,4 +569,5 @@ export const OUTPUTS = {
   valve2: floor(solenoidValve, 0.42),
   charger: wall(chargePoint),
   buzzer: wall(buzzer),
+  display: wall(screen),
 };

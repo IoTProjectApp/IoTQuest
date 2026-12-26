@@ -63,20 +63,60 @@ export class VehicleFleet {
     this.drawn = [];
     this.hidden.clear();
     const model = frame.world;
-    if (!model?.community?.sim) return;
+    if (!model?.community?.sim && !model?.vehicles) return;
     this.eye = frame.eye;
     this.clock = frame.clock ?? frame.time ?? 0;
+    this.dusk = frame.day < 0.45 || frame.rain > 0;
+    this.night = frame.day < 0.35;
+    this.placed(model.vehicles || []);
+    if (!model.community?.sim) {
+      if (this.model !== model || this.count !== model.objects.length) this.findParked(model);
+      for (const parked of this.parked) this.park(parked);
+      return;
+    }
     // Vehicles turn, brake and open their doors by the simulation's time, which runs on with reduced
     // motion and faster when the game does. Only flashing lights go by the picture's clock.
     const { time = 0, accumulator = 0 } = model.community.sim,
       now = time + accumulator;
     this.dt = Math.max(0, now - (this.last ?? now));
     this.last = now;
-    this.dusk = frame.day < 0.45 || frame.rain > 0;
-    this.night = frame.day < 0.35;
     if (this.model !== model || this.count !== model.objects.length) this.findParked(model);
     this.traffic(model.community);
     for (const parked of this.parked) this.park(parked, model.community);
+  }
+  // Vehicles put in a world by hand (the World Builder's): { key, kind, at, yaw, scale, paint,
+  // parts, drives }. Those that drive are moved by whoever keeps them (world-builder/living.js).
+  placed(vehicles) {
+    const { dt } = this;
+    this.dt = Math.min(0.1, Math.max(0, this.clock - (this.lastClock ?? this.clock)));
+    this.lastClock = this.clock;
+    for (const v of vehicles) {
+      for (const m of v.parts) this.hidden.add(m);
+      const emergency = v.kind === 'fire' || v.kind === 'police',
+        state = v.drives ? this.motion(v, v.at, v.yaw, vehicleKind(v.kind)) : { yaw: v.yaw };
+      this.draw('placed:' + v.key, v.kind, {
+        at: v.at,
+        ...state,
+        scale: v.scale,
+        colors: {
+          paint: v.paint,
+          cargo: CARGO[0],
+          skin: SKINS[0],
+          shirt: SHIRTS[0],
+          ...(v.kind === 'police' && { stripe: '#1f3f96' }),
+        },
+        light: {
+          head: v.drives && this.dusk ? 1 : 0.1,
+          tail: v.drives && state.braking ? 1 : 0.1,
+          beam: v.drives && this.night,
+          flash: emergency && (v.drives || this.clock % 24 < 5) ? 1 : 0,
+        },
+        driver: v.drives ? 1 : 0,
+        doorSide: v.kind === 'bus' ? 1 : 0,
+        door: 0,
+      });
+    }
+    this.dt = dt;
   }
   // The vehicles that stand still: the household's car, a farm's second car, the depot's buses and
   // the emergency stations' own. Found again when the world's objects change.
@@ -95,10 +135,12 @@ export class VehicleFleet {
               ? 'bus' + m.busNumber
               : m.stationVehicle;
       if (!name) continue;
-      if (!sets.has(name)) sets.set(name, []);
-      sets.get(name).push(m);
+      // Copies of the same one, in a world made by hand, are told apart by what they belong to.
+      const key = name + (m.wbId ? '@' + m.wbId : '');
+      if (!sets.has(key)) sets.set(key, { name, parts: [] });
+      sets.get(key).parts.push(m);
     }
-    for (const [name, parts] of sets) {
+    for (const [key, { name, parts }] of sets) {
       // The first and largest part is the body: the rest are placed by it.
       const body = parts[0],
         [w, , d] = body.size;
@@ -128,7 +170,7 @@ export class VehicleFleet {
                   stripe: '#1f3f96',
                 }
               : { kind: 'bus', scale: Math.min(d / 6.2, 1.14), drop: 1.44, paint: body.color };
-      this.parked.push({ ...set, name, body, parts, key: 'parked:' + name });
+      this.parked.push({ ...set, name, body, parts, key: 'parked:' + key });
     }
   }
   park({ kind, scale, drop, turn = 0, paint, stripe, body, parts, key }, community) {
@@ -138,7 +180,7 @@ export class VehicleFleet {
     const emergency = kind === 'fire' || kind === 'police',
       yaw = (body.rotation?.[1] || 0) + turn;
     // Crews test their lights now and then; an alarm keeps them flashing.
-    const flash = emergency && (community.sim.outputs[4] || this.clock % 24 < 5) ? 1 : 0;
+    const flash = emergency && (community?.sim.outputs[4] || this.clock % 24 < 5) ? 1 : 0;
     this.draw(key, kind, {
       at: [body.pos[0], body.pos[1] - drop, body.pos[2]],
       yaw,

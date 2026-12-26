@@ -9,14 +9,14 @@
 }
 .gizmo-bar .segmented,
 .gizmo-bar .toggle {
-  background: rgb(18 21 25 / 85%);
+  background: var(--glass);
   backdrop-filter: blur(6px);
 }
 .hover-label {
   position: absolute;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgb(18 21 25 / 92%);
+  background: var(--glass);
   border: 1px solid var(--line-strong);
   font-size: 12px;
   pointer-events: none;
@@ -119,7 +119,7 @@
   width: 100%;
   aspect-ratio: 4 / 3;
   border-radius: 6px;
-  background: #262b33;
+  background: var(--panel-raised);
   object-fit: cover;
 }
 .item .thumb:not([src]) {

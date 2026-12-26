@@ -30,7 +30,7 @@ Players keep a whole offline copy of each deploy (`public/sw.js`). A new deploy 
 
 ### The three.js renderer and character models
 
-The world is drawn with three.js (`public/world/world-renderer-three.js`), which adds rigged, motion-captured people: the technician, residents, background people and the judo class (`public/people/three-characters.js`, `public/people/people-cast.js`, `public/people/judo-characters.js`). Children are the same kind of model, smaller. The game's own WebGL renderer (`public/world/world-renderer-webgl.js`) draws the same world with jointed figures for everyone; it is used with `?renderer=webgl`, and whenever three.js cannot start (it needs WebGL 2). `RENDERER=webgl npm run test:browser` runs the browser tests on it (they run on three.js by default); CI runs each renderer in two parts side by side, and a final `browser` check (the one branch protection requires) passes only when all of them did.
+The world is drawn with three.js (`public/world/world-renderer-three.js`), which adds rigged, motion-captured people: the technician, residents, background people and the judo class (`public/people/three-characters.js`, `public/people/people-cast.js`, `public/people/judo-characters.js`). Children are the same kind of model, smaller. The game's own WebGL renderer (`public/world/world-renderer-webgl.js`) draws the same world with jointed figures for everyone; it is used with `?renderer=webgl`, and whenever three.js cannot start (it needs WebGL 2). `RENDERER=webgl npm run test:browser` runs the browser tests on it (they run on three.js by default); CI runs each renderer in three parts side by side, and a final `browser` check (the one branch protection requires) passes only when all of them did.
 
 #### Detailed graphics
 

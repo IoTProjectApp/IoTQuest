@@ -56,3 +56,8 @@ __pycache__/
 
 # World editor (editor/): its own Electron install.
 editor/node_modules/
+
+# The Mixamo characters of earlier versions, which older copies still have: their licence does not
+# allow them in a public repository. (The game's own people are .glbz files.)
+public/models/people/*.glb
+public/models/people/.commit

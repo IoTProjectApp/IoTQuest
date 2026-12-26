@@ -12,6 +12,7 @@ import {
 } from './detail-textures.js';
 import * as SHADERS from './detail-shaders.js';
 import { RealmView, realmLight } from './realm/realm-view.js';
+import { Monuments } from './realm/monuments.js';
 import { realmOutlook } from './realm/realm-scene.js';
 import { sceneFor } from './realm/scenes.js';
 import { AmbientLife } from './ambient-life.js';
@@ -255,6 +256,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     if (this.grass) this.grass.visible = this.fall.visible = false;
     if (!this.detailed) this.realm?.hide();
     if (!this.detailed) this.herd?.hide();
+    if (!this.detailed) this.monuments?.hide();
     this.water?.[this.detailed ? 'show' : 'hide']();
     if (!this.detailed) this.plainSun();
     this.batches.scale.x = 1;
@@ -350,6 +352,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       uReflected: value(new THREE.Vector2()),
     };
     this.realm = new RealmView(this.scene, this.light);
+    this.monuments = new Monuments(this.scene, this.realm);
     this.herd = new AnimalHerd(this.scene, this.light);
     this.water = new WaterView(this.scene, this.light);
     this.detailMaterials = new Map();
@@ -736,6 +739,12 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       visible: frustumTest(frame.matrix, frame.pixelScale),
       level: this.level,
     });
+    this.monuments.show(frame.world?.monuments, {
+      clock: this.light.uTime.value,
+      shadows: this.level < 2,
+      pixel: 1 / frame.pixelScale,
+      mirrored: frame.camera.mirrored,
+    });
     const objects = frame.objects.concat(this.plants, this.fleet.drawn, this.life.drawn);
     this.fillBatches({ ...frame, objects }, this.sees(frame, reach));
     this.growGrass(frame);
@@ -846,6 +855,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       )
         return 0;
       if (this.fleet.hidden.has(m) || this.herd.hidden.has(m) || m.screenGlare) return 0;
+      if (this.monuments.hidden.has(m)) return 0;
       // The realm has its own ground and heights.
       if (this.inRealm && (m.landscapeGround || m.standIn || REPLACED.has(m.terrainFeature)))
         return 0;
@@ -1121,6 +1131,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
   dispose() {
     if (this.prepared) {
       this.dropTargets();
+      this.monuments.dispose();
       this.realm.dispose();
       this.herd.dispose();
       for (const m of [

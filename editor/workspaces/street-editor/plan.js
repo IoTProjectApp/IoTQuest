@@ -22,7 +22,7 @@ const COLOURS = {
   dash: '#d9d3b5',
   junction: '#6b757e',
   zebra: '#e9e4d2',
-  accent: '#4f9cf9',
+  accent: '#f28c28',
   hover: '#bfd9ff',
   error: '#ef6b6b',
   warning: '#f2b84b',

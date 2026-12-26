@@ -138,15 +138,15 @@ function buildBreadboardSvg(preview) {
       <!-- Breadboard grid background -->
       <rect x="10" y="12" width="500" height="186" rx="8" fill="#181d25" stroke="#2e3540" />
       <!-- Microcontroller Board -->
-      <rect x="28" y="34" width="155" height="142" rx="6" fill="${boardColor}" stroke="#4f9cf9" stroke-width="1.5" />
+      <rect x="28" y="34" width="155" height="142" rx="6" fill="${boardColor}" stroke="#f28c28" stroke-width="1.5" />
       <text x="105" y="56" fill="#e8ebef" font-size="12" font-weight="600" text-anchor="middle">${escape(boardTitle)}</text>
       <text x="42" y="88" fill="#ef6b6b" font-size="11" font-family="monospace">● ${escape(vccLabel)}</text>
-      <text x="42" y="118" fill="#4f9cf9" font-size="11" font-family="monospace">● GPIO ${pin}</text>
+      <text x="42" y="118" fill="#f28c28" font-size="11" font-family="monospace">● GPIO ${pin}</text>
       <text x="42" y="148" fill="#9aa3b0" font-size="11" font-family="monospace">● GND</text>
 
       <!-- Wires -->
       <path d="M 183 84 L 330 84" stroke="#ef6b6b" stroke-width="2.5" fill="none" />
-      <path d="M 183 114 L 330 114" stroke="#4f9cf9" stroke-width="2.5" fill="none" />
+      <path d="M 183 114 L 330 114" stroke="#f28c28" stroke-width="2.5" fill="none" />
       <path d="M 183 144 L 330 144" stroke="#6e7785" stroke-width="2.5" fill="none" />
 
       ${

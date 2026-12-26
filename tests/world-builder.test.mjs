@@ -428,7 +428,11 @@ test('Terrain is one smooth surface that objects stand on exactly', async () => 
   const terrain = createTerrain('mountains', 7);
   const surface = terrainSurface(terrain, { detail: 4 });
   const n = terrain.size * 4 + 1;
-  assert.equal(surface.positions.length, (n * n + 8 * n) * 3);
+  // Then the open country round it, joined to every point of the edge.
+  const rim = 4 * (n - 1);
+  assert.equal((surface.positions.length / 3 - n * n) % rim, 0);
+  assert.ok(surface.positions.length / 3 > n * n + rim);
+  assert.ok(surface.positions.every(Number.isFinite));
   assert.equal(surface.colors.length, surface.positions.length);
   for (let k = 0; k < n * n; k += 97) {
     const [x, y, z] = surface.positions.slice(k * 3, k * 3 + 3);

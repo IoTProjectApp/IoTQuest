@@ -30,7 +30,7 @@ import { Reactions, conditionsFrom } from '../people/character-reactions.js';
 import { strideScale } from '../people/character-appearance.js';
 import { legsOf } from '../people/character-models.js';
 import { Gait } from '../people/gait.js';
-import { hash, standing, STOOD } from '../people/liveliness.js';
+import { hash, PHYSICAL, standing, STOOD } from '../people/liveliness.js';
 import { Company, faceOf } from '../people/company.js';
 import { technicianLook } from '../people/character-outfits.js';
 import { bodyOf, buildDevice, mountDevices } from './device-objects.js';
@@ -88,12 +88,12 @@ const walkOf = (key, woman, set) =>
 const legsFor = (look) => legsOf(look.model) * strideScale(look.appearance);
 // Someone's clips as they move (gait.js): stepping at the pace they go, blended into standing as
 // they stop. A walk set in the Character Editor that has no stride plays as a loop instead.
-function movingClips(gait, still, loop, { walk, run }, moved, dt, legs) {
+function movingClips(gait, still, loop, { walk, run }, moved, dt, legs, stretch) {
   if (!CLIPS[walk]?.stride) {
     const { pace } = gait.update(moved, dt, { walk: 'Walking', legs });
     return { pace, reach: 1, clips: blend([{ ...loop(walk), weight: 1 }], still, pace) };
   }
-  const { clips, pace, reach, planted } = gait.update(moved, dt, { walk, run, legs });
+  const { clips, pace, reach, planted } = gait.update(moved, dt, { walk, run, legs, stretch });
   return { pace, reach, planted, clips: blend(clips, still, pace) };
 }
 const blend = (moving, still, pace) =>
@@ -109,6 +109,8 @@ const ONTO = [
   [0, 0.2],
   [0, -0.2],
 ];
+// Whose feet leave the ground of themselves.
+const LEAPING = /^(basketball|football|child):/;
 // The devices that blow at the curtains.
 const BLOWERS = ['fan', 'ac'];
 // Most simulated seconds one frame advances the community; 360× at 60 fps is about 6 s.
@@ -1111,8 +1113,11 @@ export class World3D {
     this.model.characters = this.renderer.drawsCharacters ? [] : null;
     const town = this.townState(state);
     updateCommunityWorld(this.model, town, simDelta);
+    // The technician goes where the player walks them, whether or not the town's clock runs: the
+    // time that is theirs never stands still.
+    const theirs = Math.min(0.1, Math.max(0, dt || 0));
     if (state.paused) dt = 0;
-    const realDt = Math.min(0.1, Math.max(0, dt || 0));
+    const realDt = state.paused ? 0 : theirs;
     if (!state.paused && !state.reduced) this.visualClock += realDt;
     t =
       state.simClockMs !== undefined
@@ -1123,23 +1128,27 @@ export class World3D {
     this.syncPlaced(state);
     const { env, outputs, player, reduced, color: toolColor, appearance } = state;
     // Bodies have weight only while time runs, and not with reduced motion.
-    const alive = realDt > 0 && !reduced;
+    const alive = realDt > 0 && !reduced,
+      lively = theirs > 0 && !reduced;
     this.step = reduced ? undefined : realDt;
+    this.technicianStep = reduced ? undefined : theirs;
+    // How many times faster than life the town goes: its people's legs keep up with it.
+    this.rush = Math.max(1, state.speed || 1);
     const p = toWorld(player),
       moved = this.lastPlayer
         ? Math.hypot(p[0] - this.lastPlayer[0], p[2] - this.lastPlayer[2])
         : 0;
     if (moved > 0.001) {
       this.goingTo = Math.atan2(p[0] - this.lastPlayer[0], p[2] - this.lastPlayer[2]);
-      if (!reduced) this.walkPhase += dt * 14;
+      this.walkPhase += theirs * 14;
     }
     // They come round to the way they are going rather than snapping to it.
     if (this.goingTo !== undefined) {
       const off = this.goingTo - this.heading;
       this.heading +=
-        Math.atan2(Math.sin(off), Math.cos(off)) * (alive ? 1 - Math.exp(-realDt * 13) : 1);
+        Math.atan2(Math.sin(off), Math.cos(off)) * (lively ? 1 - Math.exp(-theirs * 13) : 1);
     }
-    const height = this.body.rise(this.body.stand(this.ground, p[0], p[2]), realDt, moved, !alive),
+    const height = this.body.rise(this.body.stand(this.ground, p[0], p[2]), theirs, moved, !lively),
       who = { x: p[0], y: height, z: p[2], r: 0.27, vx: 0, vz: 0 };
     if (alive && moved < 1) {
       who.vx = this.lastPlayer ? (p[0] - this.lastPlayer[0]) / realDt : 0;
@@ -1164,7 +1173,7 @@ export class World3D {
         ax = p[0];
         az = p[2];
         angle = this.heading;
-        phase = moved > 0.001 && !reduced ? this.walkPhase : 0;
+        phase = moved > 0.001 ? this.walkPhase : 0;
       } else if (state.talkingNpc === actor.id) {
         // A resident stops walking and turns towards the technician during chat.
         if (!actor.talkPosition) {
@@ -1225,16 +1234,28 @@ export class World3D {
       let bump = null;
       if (actor.id !== 'player' && !actor.judoka && alive)
         ({ x: ax, z: az, bump } = this.makeWay(actor.id, ax, az));
-      const floor = actor.id === 'player' ? height : this.floorAt(ax, az);
+      const floor =
+        actor.id === 'player' ? height : this.footing(actor, ax, az, this.floorAt(ax, az));
       const skin = appearance === '👩🏽‍🔧' ? '#b78968' : appearance === '👨🏻‍🔧' ? '#e0b992' : '#cba885';
       // The household is only seen when visiting the technician or talking to them.
       const away = isHousehold(actor.id) && !actor.present && state.talkingNpc !== actor.id;
       if (this.model.characters && !actor.judoka && !away)
         this.model.characters.push({
-          ...this.residentCharacter(actor, ax, az, angle, floor, t, realDt, names, state),
+          ...this.residentCharacter(
+            actor,
+            ax,
+            az,
+            angle,
+            floor,
+            t,
+            actor.id === 'player' ? theirs : realDt,
+            names,
+            state,
+          ),
           ...(bump && { knock: [bump.x, bump.z] }),
           ...(actor.id === 'player' && {
             airborne: this.body.airborne,
+            step: this.technicianStep,
             ...(hit && { knock: [-hit.x * 0.75, -hit.z * 0.75] }),
             ...(landed > 0.8 && { landed }),
           }),
@@ -1608,20 +1629,46 @@ export class World3D {
         const taken = new Set([...this.walking.values()].map((e) => e.slot));
         let slot = 0;
         while (taken.has(slot)) slot++;
-        entry = { slot, key: 'walker:' + slot, woman: slot % 2 === 1, height: 0.19 };
+        entry = { slot, key: 'walker:' + slot, woman: slot % 2 === 1 };
         entry.angle = p.angle;
         entry.place = () => {
           const at = sim.drawnAt(p),
-            turn = Math.atan2(Math.sin(at.angle - entry.angle), Math.cos(at.angle - entry.angle));
+            turn = Math.atan2(Math.sin(at.angle - entry.angle), Math.cos(at.angle - entry.angle)),
+            x = origin.x + at.x,
+            z = origin.z + at.z,
+            under = this.footing(entry, x, z, entry.height ?? 0.19);
           entry.angle += turn * 0.16;
-          entry.height += ((p.status === 'Crossing' ? 0.13 : 0.19) - entry.height) * 0.2;
-          return { x: origin.x + at.x, y: entry.height, z: origin.z + at.z, angle: entry.angle };
+          // Up and down kerbs and ramps, over a few frames.
+          entry.height = (entry.height ?? under) + (under - (entry.height ?? under)) * 0.2;
+          return { x, y: entry.height, z, angle: entry.angle };
         };
         this.walking.set(p, entry);
       }
       entry.standIn = Object.values(people[i] || {});
       return entry;
     });
+  }
+  // How much of the way someone has come since the last frame they walked: no faster than `most`
+  // (m/s) in the dt seconds that went by for them, and none of it when they are suddenly elsewhere.
+  stepped(moved, most, dt) {
+    return moved < this.rush ? Math.min(moved, most * dt) : 0;
+  }
+  // Whether somebody's steps can be drawn longer or shorter than their clip's.
+  stretches({ x, y, z }) {
+    const { eye } = this;
+    return (
+      this.step !== undefined && (!eye || Math.hypot(x - eye[0], y - eye[1], z - eye[2]) < PHYSICAL)
+    );
+  }
+  // How high the ground is under somebody who stands or walks at a point, their feet at about y.
+  footing(who, x, z, y) {
+    const { ground } = this,
+      last = who.footing;
+    if (last?.ground !== ground || last.x !== x || last.z !== z) {
+      const under = ground.height(x, z, y);
+      who.footing = { ground, x, z, y: Math.abs(under - y) < 0.2 ? under : y };
+    }
+    return who.footing.y;
   }
   extraCharacter(entry, t, dt, reduced) {
     const { key, person, woman } = entry,
@@ -1645,18 +1692,24 @@ export class World3D {
       name = knownClip(name);
       return { name, time: reduced ? 0 : (t * set.rate + key.length) % CLIPS[name].duration };
     };
-    const own = set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still),
+    // Someone who only stands about does it at life's own pace, however fast the clock goes.
+    const calm = this.visualClock,
+      own = set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still),
       // Stood with nothing to do: easing from one way of standing into another.
       still =
         !own || own === 'Idle'
           ? reduced
             ? loop('Idle')
-            : standing(key, t * set.rate, key.startsWith('bus:') ? 'waiting' : 'easy')
+            : standing(key, calm * set.rate, key.startsWith('bus:') ? 'waiting' : 'easy')
           : loop(own),
       activity = set.activity ?? entry.clip,
       walk = walkOf(key, woman, set),
       // Stood or walking, with their feet on the floor: someone who can be walked into.
-      physical = !activity && !entry.onTheSpot && !entry.hipsAt && !entry.follows;
+      afoot = !activity && !entry.onTheSpot && !entry.hipsAt && !entry.follows,
+      // A body has no weight in a town that rushes by.
+      physical = afoot && this.rush === 1;
+    // Feet on the ground there is. (Players jump, and children climb and slide.)
+    if (afoot && !entry.place && !LEAPING.test(key)) at.y = this.footing(entry, at.x, at.z, at.y);
     let bump = null;
     if (physical && this.step && this.who && Math.abs(at.y - this.who.y) < 1)
       ({ x: at.x, z: at.z, bump } = this.makeWay(key, at.x, at.z));
@@ -1665,7 +1718,9 @@ export class World3D {
       reach = 1,
       pace = 0,
       planted;
-    if (reduced) clips = [{ ...(activity && !entry.place ? loop('Idle') : still), weight: 1 }];
+    // Reduced motion holds everyone still, but nobody glides: whoever goes somewhere walks there.
+    if (reduced && !afoot)
+      clips = [{ ...(activity && !entry.place ? loop('Idle') : still), weight: 1 }];
     else if (activity) clips = [{ ...loop(activity), weight: 1 }];
     // On a machine they walk at its pace.
     else
@@ -1673,10 +1728,11 @@ export class World3D {
         entry.gait,
         still,
         loop,
-        { walk, run: entry.moving === 'Jogging' && !set.walk ? 'Jogging' : null },
-        entry.onTheSpot ? 0.9 * dt : moved < 1 ? Math.min(moved, 7 * dt) : 0,
-        dt,
+        { walk, run: (entry.moving === 'Jogging' || entry.child) && !set.walk ? 'Jogging' : null },
+        entry.onTheSpot ? 0.9 * dt : this.stepped(moved, 7, dt * this.rush),
+        entry.onTheSpot ? dt : dt * this.rush,
         legsFor(look),
+        physical && this.stretches(at),
       ));
     return {
       key,
@@ -1689,7 +1745,7 @@ export class World3D {
       physical,
       reach,
       planted,
-      settled: physical && pace < 0.05 && (!own || own === 'Idle' || own === 'Talking'),
+      settled: afoot && pace < 0.05 && (!own || own === 'Idle' || own === 'Talking'),
       ...(bump && { knock: [bump.x, bump.z] }),
       ...(entry.child && { child: true, scale: entry.child }),
       ...(entry.follows && { follow: person }),
@@ -1737,8 +1793,10 @@ export class World3D {
           ? loop(knownClip(own))
           : state.reduced
             ? loop('Idle')
-            : standing(actor.id, t * set.rate, technician ? 'laden' : 'easy');
+            : standing(actor.id, this.visualClock * set.rate, technician ? 'laden' : 'easy');
     actor.gait ??= new Gait();
+    // What the town's clock moves goes as fast as it does; the technician and their visitors do not.
+    const rush = technician || actor.present || state.talkingNpc === actor.id ? 1 : this.rush;
     // Feet keep pace with the ground: residents up to a brisk walk (or as fast as their set speed),
     // the technician up to a run. A jump (a visit, a new routine spot) is not walking.
     const moving = movingClips(
@@ -1746,11 +1804,12 @@ export class World3D {
         idle,
         loop,
         { walk, run: technician && !set.walk ? 'Jogging' : null },
-        moved < 1 ? Math.min(moved, (technician ? 6 : 1.6 * set.speed) * dt) : 0,
-        dt,
+        this.stepped(moved, technician ? 6 : 1.6 * set.speed, dt * rush),
+        dt * rush,
         legsFor(look) * (technician ? 1.15 : 1),
+        rush === 1 && this.stretches({ x, y: floor, z }),
       ),
-      stays = state.reduced || (set.activity && !actor.routineWalking),
+      stays = set.activity && !actor.routineWalking,
       pace = stays ? 0 : moving.pace;
     return {
       key: actor.id,
@@ -1766,7 +1825,7 @@ export class World3D {
       // They are dressed again when this changes.
       dress: technician ? state.appearance : undefined,
       appearance: look.appearance,
-      physical: !set.activity,
+      physical: !set.activity && rush === 1,
       reach: moving.reach,
       planted: moving.planted,
       settled: !set.activity && !actor.routineClip && !inChat && pace < 0.05,
@@ -1815,7 +1874,7 @@ export class World3D {
         near = c.key === state.talkingNpc ? 0 : d;
       }
     }
-    this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.step || 0);
+    this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.technicianStep || 0);
     // Once they have stood a moment they bring their tablet up. Under way, or talking, they have it
     // at their side.
     technician.holds = this.stood > STOOD && !this.body.airborne && !state.talkingNpc;

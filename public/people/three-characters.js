@@ -10,6 +10,7 @@ import { CLIPS, IMPORTED_CLIPS } from './character-clips.js';
 import { isImported, modelFile, modelHeight, legsOf } from './character-models.js';
 import { layHair, openHair } from './hair-cards.js';
 import { fetchModel } from './packed-model.js';
+import { PHYSICAL } from './liveliness.js';
 import { BodyPhysics } from './three-body.js';
 import { Hands } from './three-hands.js';
 import { Faces } from './three-face.js';
@@ -44,8 +45,6 @@ const BASE = new URL('../models/people/', import.meta.url);
 // someone near the boundary from flickering between the two.
 const FAR = 16,
   NEAR = 13,
-  // Within this, bodies have weight: see three-body.js.
-  PHYSICAL = 15,
   // Within this, they blink, look about and move their lips.
   FACES = 11,
   // How quickly someone eases out of one clip and into another (a second's worth, as a rate).
@@ -350,7 +349,8 @@ export class ThreeCharacters {
   }
   // Draws this frame's people seen from eye (model space); returns the stand-in meshes the
   // renderer should leave out.
-  // step: the seconds since the last frame (0 while the game is paused, undefined for no physics);
+  // step: the seconds since the last frame (0 while the game is paused, undefined for no physics;
+  // a character can have a step of their own, as the technician does, who walks on then);
   // ground: (x, z) => how high the floor is there.
   update(states, eye, { step, ground = null } = {}) {
     const hidden = new Set(),
@@ -361,7 +361,8 @@ export class ThreeCharacters {
     let spent = 0;
     for (const state of states) {
       let person = this.people.get(state.key);
-      const distance = Math.hypot(state.x - eye[0], state.y - eye[1], state.z - eye[2]),
+      const own = state.step ?? step,
+        distance = Math.hypot(state.x - eye[0], state.y - eye[1], state.z - eye[2]),
         wasLow = person?.file === modelFile(state.model, true),
         low = this.lowDetail || distance > (wasLow ? NEAR : FAR),
         shown = person?.model === state.model;
@@ -409,7 +410,7 @@ export class ThreeCharacters {
       this.restore(person);
       for (const action of person.actions.values()) action.setEffectiveWeight(0);
       for (const { name, time, weight } of state.physical
-        ? this.ease(person, state.clips, step)
+        ? this.ease(person, state.clips, own)
         : state.clips) {
         // An imported clip not here yet (or not downloaded) is stood out in the idle.
         const clip =
@@ -431,16 +432,16 @@ export class ThreeCharacters {
       person.looksAt = state.look;
       if (state.follow) this.follow(person, state.follow);
       else if (state.hipsAt) this.seat(person, state.hipsAt);
-      else if (state.physical && step !== undefined && !this.lowDetail && distance < PHYSICAL)
-        this.physics.apply(person, state, { dt: Math.min(0.05, step), ground });
+      else if (state.physical && own !== undefined && !this.lowDetail && distance < PHYSICAL)
+        this.physics.apply(person, state, { dt: Math.min(0.05, own), ground });
       else if (person.carry || person.tablet !== false) {
         // Without physics, what they hold is held all the same.
         const tablet = this.hands.apply(person, state);
         if (tablet && state.reads) person.looksAt = tablet;
         if (person.carry) this.physics.box(person, null);
       }
-      if (step !== undefined && !this.lowDetail && distance < FACES && !state.follow)
-        this.faces.apply(person, { ...state, look: person.looksAt }, Math.min(0.05, step));
+      if (own !== undefined && !this.lowDetail && distance < FACES && !state.follow)
+        this.faces.apply(person, { ...state, look: person.looksAt }, Math.min(0.05, own));
       // The shadow follows the hips, which move away from the feet in a throw or a fall.
       person.root.updateMatrixWorld(true);
       const at = person.hips ? person.hips.getWorldPosition(new THREE.Vector3()) : null;

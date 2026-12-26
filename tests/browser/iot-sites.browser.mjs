@@ -47,8 +47,9 @@ test('programs left at places in the town go on running, also after a reload', a
   await page.locator('#world').focus();
   const offer = page.locator('#worldWork', { hasText: 'Set up devices here' });
   for (const way of ['s', 'a', 's', 'd', 'd', 'w', 'a', 's']) {
+    // As long as it takes: a slow computer draws few frames, and they get less far in each second.
     await page.keyboard.down(way);
-    await page.waitForTimeout(1200);
+    await offer.waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
     await page.keyboard.up(way);
     // Somebody may have come over for a chat.
     if (await modalOpen(page)) await page.locator('#closeModal').click();

@@ -35,10 +35,12 @@ export class Gait {
     this.reach = 1;
   }
   // moved: the metres covered in the last dt seconds; walk and run: their clips (no run: they only
-  // walk faster); legs: how long their legs are against the clips'. Returns the clips, blended,
+  // walk faster); legs: how long their legs are against the clips'; stretch: whether their steps can
+  // be drawn longer or shorter than the clip's (three-body.js). If not, only how quick they are
+  // changes, so that no foot slides. Returns the clips, blended,
   // with `pace` (0 stood still, 1 walking), `reach` (how much longer than the clip's to step) and
   // `planted` (whether the left and the right foot are down).
-  update(moved, dt, { walk, run = null, legs = 1 }) {
+  update(moved, dt, { walk, run = null, legs = 1, stretch = true }) {
     if (dt > 0) this.speed += (moved / dt - this.speed) * Math.min(1, dt * 8);
     const w = strideOf(walk),
       r = run && strideOf(run),
@@ -46,9 +48,10 @@ export class Gait {
       length = (w.length + (r ? (r.length - w.length) * k : 0)) * legs,
       time = w.time + (r ? (r.time - w.time) * k : 0),
       // Half of going faster is longer steps, half is quicker ones.
-      reach = clamp(Math.sqrt(this.speed / (length / time)), 0.55, 1.5);
+      reach = stretch ? clamp(Math.sqrt(this.speed / (length / time)), 0.55, 1.5) : 1;
     this.reach = reach;
-    this.strides += moved / (length * reach);
+    // (Never so far between two frames that the legs would seem to stand or to go backwards.)
+    this.strides += Math.min(0.3, moved / (length * reach));
     // From soon after the heel strikes until the toes push off, a foot is on the ground: for over
     // half of a stride walking, and a third of it running.
     const into = (part) => {

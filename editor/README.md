@@ -803,11 +803,28 @@ The **World Builder** (`editor/workspaces/world-builder/`) lets users create, ed
 
 ### Layout
 
-- **Top toolbar:** World selector, New / Duplicate world, **Select** (`V`), **Move** (`G`), **Rotate** (`R`), **Scale** (`S`), **Duplicate** (`⌘D`), **Undo** (`⌘Z`), **Redo** (`⇧⌘Z`), **Play Mode** toggle, **Play-test** (`⌘P`), and **Save** (`⌘S`).
-- **Left panel:** Searchable asset library and building tools across six tabs (**Assets**, **Terrain**, **Footprint**, **Roads**, **IoT Code**, and **Project**).
-- **Centre:** Interactive 3D viewport powered by `ThreeWorldRenderer`, with Orbit and First-Person cameras, zoom, focus (`F`), movement speed control, 3D grid, XYZ axis indicators, transform handles, and roof/storey cutaway filters.
-- **Right panel:** Properties inspector for the selected object(s) or world environment (exact dimensions, materials, architectural styles, door/gate states and hinges, and IoT GPIO pin connections).
-- **Bottom panel:** Scene hierarchy tree, layer visibility/lock manager, object/complexity counters, autosave status, and contextual guidance.
+- **Top bar:** the world, new and duplicate, **Select** (`V`), **Move** (`G`), **Turn** (`R`), **Resize** (`S`), duplicate (`⌘D`), undo (`⌘Z`), redo (`⇧⌘Z`), **Run** (the simulation, here), **Open in game** (`⌘P`) and **Save** (`⌘S`).
+- **Left:** a rail with **Assets**, **Terrain**, **Building**, **Roads**, **Program** and **Project**, and the panel of the one chosen.
+- **Centre:** the world, drawn by the game's own detailed renderer (`viewport.js`; its plain look on computers without a graphics processor), seen from above (**Overview**) or on foot (**Walk**), with the grid, hidden roofs and single storeys to work inside buildings. The land runs on past the world's edge as open country, or as sea round an island.
+- **Right:** what is selected (place and size, colour, style, doors, what a person does, whether a car drives, a home's garden, wiring), or the weather and time when nothing is.
+- **Bottom:** everything in the world, its layers, and what to do with the tool in hand.
+
+### The assets
+
+What can be placed is the game's own, in 14 categories (`library.js` shows them; `public/world-builder/assets.js` lists them):
+
+- **Pieces** (`piece-catalogue.js`): the home of every city, the town's places, and furniture, gardens and street furniture are taken out of the game's cities by `game-pieces.js` and copied. Change the object in the game and the World Builder's changes with it.
+- **People, animals, vehicles, water and landmarks** (`living.js`): drawn and moved by the same code as in the game. When the world runs, people do what they are set to do, animals roam near their place, and cars told to drive follow the nearest road.
+- **Buildings and building parts** (`made-pieces.js`, `building-kit.js`): made to measure from their style, storeys, roof and material.
+
+After adding to the catalogue, or changing how something in it looks:
+
+```
+node scripts/measure-pieces.mjs                  # sizes: piece-sizes.js, landmark-sizes.js
+node scripts/draw-asset-pictures.mjs --missing   # pictures (a category or an id draws those again)
+```
+
+`tests/world-builder-pieces.test.mjs` fails when a size is out of date or a picture is missing.
 
 ### The saved worlds
 
@@ -815,19 +832,19 @@ The **World Builder** (`editor/workspaces/world-builder/`) lets users create, ed
 
 ### Playing a world in the game
 
-Saved worlds are playable in the game. With any saved, the destination screen gets a **Custom worlds** button listing them; each opens on its own page, `world.html?id=<world id>` (`public/world-play.js`). **Play-test** opens the world being edited there (Shift-click: the game from the beginning).
+Saved worlds are playable in the game. With any saved, the destination screen gets a **Custom worlds** button listing them; each opens on its own page, `world.html?id=<world id>` (`public/world-play.js`). **Open in game** opens the world being edited there (Shift-click: the game from the beginning).
 
-- **Same world, same code:** the terrain, assets, scene, devices, pins and simulation live in `public/world-builder/` (`terrain.js`, `assets.js`, `world.js`), which the World Builder imports too, so a world plays exactly as its Play Mode shows it.
+- **Same world, same code:** the terrain, assets, scene, devices, pins and simulation live in `public/world-builder/` (`terrain.js`, `assets.js`, `world.js`), which the World Builder imports too, so a world plays exactly as **Run** shows it.
 - **Walking:** the technician (dressed as in the game) walks with WASD or the arrow keys; drag to look round, scroll to zoom. Buildings and solid objects stop them, and the ground carries them over hills.
 - **What plays:** the devices are wired as the World Builder placed them, on its board. The student writes the program (C++ or MicroPython), starting from one with the pins, readings and outputs written and every decision left false, and runs it: lamps and streetlights light up, servos and gates open doors, pumps raise the soil moisture, fans cool, red signals stop the cars. Walking near a motion sensor is seen by it; **E** beside a button, keypad or card reader presses or scans it, and beside a door or gate opens or closes it. **Conditions** has the time of day, weather and readings to practise with.
-- **The mission:** **Check my program** runs the student's program and the world's own program (the one written in the World Builder's IoT Code tab, in its own language) in every combination of each sensor low and high, and passes when each output switches the same way. If the world's own program never switches anything on (never written after the devices were placed), the rules guessed from the devices are used.
+- **The mission:** **Check my program** runs the student's program and the world's own program (the one written in the World Builder's Program tab, in its own language) in every combination of each sensor low and high, and passes when each output switches the same way. If the world's own program never switches anything on (never written after the devices were placed), the rules guessed from the devices are used.
 - **What is decorative:** objects without a device (furniture, buildings, nature), and devices with no effect in the scene beyond their own glow. Imported models are drawn when saved as a `models/….glb` file or packed in the world.
 - **Progress:** each world's program, language and pass are saved in the browser under `iotquest-worlds-v1`, apart from the game's own save, so a world can never change a player's game progress. A play-test from the editor reads and saves nothing.
 - **With no worlds saved, the game is exactly as before:** nothing is added to the page (`tests/world-play.test.mjs`).
 - **Terrain** is saved as one height and one surface per 4 m cell (32 × 32 over 128 m). It is drawn as one smooth surface through those heights (Catmull-Rom between cell centres, four vertices a cell, surfaces blended into their neighbours), and objects stand on the same surface, so they never float above or sink into what you see.
 - **Imported models are files, not part of `worlds.js`.** Saving writes each one to `public/models/worlds/<id>.glb` (a `.gltf` is converted to `.glb` when it is imported) and the world keeps only `file: "models/worlds/<id>.glb"`. Ids come from the model's name and are never reused for a different model; copies of a world share their models' files. Until you save, a new model's bytes are held by the workspace, so undo steps and the browser autosave stay small. `public/models/worlds/` is git-ignored, because many places models come from do not allow their files in a public repository: to ship a world whose model may be published, add its file with `git add -f`.
 - **Older saves and exported projects** carry models packed into the file as base64 (`dataUrl`). Opening one moves them out: the workspace shows unsaved changes, and the next save writes their files. An exported `.iotworld.json` still carries its models packed in, so it opens on any machine.
-- **Undo** covers every change to a world, its prefabs and favourites: environment sliders (a whole drag is one step), the program (typing is one step until something else changes), the language, favourites and saved prefabs. In Play Mode the sliders change only the running simulation.
+- **Undo** covers every change to a world, its prefabs and favourites: environment sliders (a whole drag is one step), the program (typing is one step until something else changes), the language, favourites and saved prefabs. While the world runs, the sliders change only the simulation.
 - **Hidden and locked** are separate: a locked object cannot be moved or edited, but it can still be hidden and shown.
 - **If the browser's storage is full** the autosave says so (once) instead of failing silently; saving with ⌘S still works.
 

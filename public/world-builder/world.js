@@ -8,11 +8,14 @@ import { prepareWorldMaterials } from '../world/world-materials.js';
 import { addSky } from '../world/sky.js';
 import { createTerrain, terrainHeightAt, buildTerrainMeshes } from './terrain.js';
 import {
+  getAssetSpec,
   getComponentSpec,
   buildAssetInstance,
   buildRoadMeshes,
   sampleRoadPoints,
 } from './assets.js';
+import { doorPlaces } from './game-pieces.js';
+import { agentOf } from './living.js';
 
 export const DEFAULT_LAYERS = [
   { id: 'terrain', name: 'Terrain & Water', visible: true, locked: false },
@@ -47,14 +50,23 @@ export function defaultEnvironment() {
   };
 }
 
-export function layerForKind(kind = '') {
-  if (kind.startsWith('building/') || kind.startsWith('modular/')) return 'buildings';
-  if (kind.startsWith('furniture/')) return 'furniture';
-  if (kind.startsWith('infra/')) return 'infrastructure';
-  if (kind.startsWith('nature/')) return 'nature';
-  if (kind.startsWith('iot/')) return 'iot';
-  return 'furniture';
-}
+const LAYER_OF = {
+  building: 'buildings',
+  home: 'buildings',
+  town: 'buildings',
+  landmark: 'buildings',
+  modular: 'buildings',
+  furniture: 'furniture',
+  infra: 'infrastructure',
+  vehicle: 'infrastructure',
+  person: 'infrastructure',
+  nature: 'nature',
+  garden: 'nature',
+  water: 'nature',
+  animal: 'nature',
+  iot: 'iot',
+};
+export const layerForKind = (kind = '') => LAYER_OF[kind.split('/')[0]] || 'furniture';
 
 // Fills in what a world needs, in place. A world can come from a file (Import Project) or a saved
 // store: its numbers and names are made what the panels and the game expect, so a hand-edited
@@ -371,19 +383,104 @@ export function runtimeEnv(envCfg = defaultEnvironment()) {
 export const sunlightAt = (hour) =>
   Math.max(5, Math.round(Math.max(0, Math.sin((((Number(hour) || 12) - 6) / 12) * Math.PI)) * 95));
 
-// The cars and people that move along the world's roads in a simulation.
+// The cars and people that go along the world's roads and paths in a simulation. Each takes the
+// nearest one to where it was put, starting beside there, goes to its end and comes back.
 export const worldAgents = (w) =>
-  (w.objects || [])
-    .filter((o) => o.kind === 'infra/vehicle-car' || o.kind === 'infra/pedestrian')
-    .map((o) => ({
-      objectId: o.id,
-      kind: o.kind,
-      pos: [...o.pos],
-      startPos: [...o.pos],
-      turn: o.turn || 0,
-      speed: Number(o.props?.speed) || (o.kind === 'infra/vehicle-car' ? 6 : 1.4),
-      progress: 0,
-    }));
+  (w.objects || []).flatMap((o) => {
+    const goes = agentOf(o);
+    return goes
+      ? [
+          {
+            objectId: o.id,
+            kind: o.kind,
+            by: goes.kind,
+            pos: [...o.pos],
+            startPos: [...o.pos],
+            turn: o.turn || 0,
+            speed: goes.speed,
+            along: null,
+            back: false,
+            moved: false,
+          },
+        ]
+      : [];
+  });
+// The nearest place on a line to (x, z): how far along the line it is, and how far off it.
+function nearestOn(pts, x, z) {
+  let along = 0,
+    best = { off: Infinity, along: 0 };
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      dx = pts[i].x - a.x,
+      dz = pts[i].z - a.z,
+      long = Math.hypot(dx, dz) || 1e-6,
+      t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / long ** 2)),
+      off = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
+    if (off < best.off) best = { off, along: along + long * t };
+    along += long;
+  }
+  return best;
+}
+function placeOn(pts, along) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1],
+      b = pts[i],
+      long = Math.hypot(b.x - a.x, b.z - a.z);
+    if (along <= long || i === pts.length - 1) {
+      const t = Math.min(1, along / (long || 1));
+      return {
+        x: a.x + (b.x - a.x) * t,
+        z: a.z + (b.z - a.z) * t,
+        dx: (b.x - a.x) / (long || 1),
+        dz: (b.z - a.z) / (long || 1),
+      };
+    }
+    along -= long;
+  }
+}
+const lengthOf = (pts) =>
+  pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - pts[i].x, p.z - pts[i].z), 0);
+// How far from a path someone may be put and still take it; others walk about where they are.
+const PATH_REACH = 12;
+function wayOf(agent, roads) {
+  const walks = agent.by === 'person',
+    [x, , z] = agent.startPos;
+  let best = null;
+  for (const road of roads) {
+    if ((road.kind === 'footpath') !== walks) continue;
+    const pts = sampleRoadPoints(road.points, road.curvature);
+    if (pts.length < 2) continue;
+    const near = nearestOn(pts, x, z);
+    if ((!walks || near.off < PATH_REACH) && (!best || near.off < best.off))
+      best = { road, pts, ...near };
+  }
+  return best;
+}
+function moveAgent(agent, w, dt) {
+  const way = wayOf(agent, w.roads || []);
+  if (!way) return;
+  const { road, pts } = way,
+    long = lengthOf(pts);
+  agent.along ??= way.along;
+  agent.along += dt * agent.speed * (agent.back ? -1 : 1);
+  if (agent.along >= long) {
+    agent.along = long;
+    agent.back = true;
+  } else if (agent.along <= 0) {
+    agent.along = 0;
+    agent.back = false;
+  }
+  const at = placeOn(pts, agent.along),
+    side = agent.back ? -1 : 1,
+    width = Number(road.width) || 8,
+    // Cars keep to the left of a road that is wide enough for two.
+    lane = agent.by === 'vehicle' && width >= 6 ? width / 4 : 0,
+    x = at.x + at.dz * side * lane,
+    z = at.z - at.dx * side * lane;
+  agent.pos = [round(x, 2), round(terrainHeightAt(w.terrain, x, z), 2), round(z, 2)];
+  agent.turn = round(Math.atan2(at.dx * side, at.dz * side), 3);
+  agent.moved = true;
+}
 
 const isOn = (outputs, d) => (outputs[d.pin] || 0) > 0;
 // What the outputs do to the world: whether a gate is open.
@@ -440,60 +537,112 @@ export function stepWorldSim(sim, w, dtSeconds = 0.2) {
   const redSignalActive = devices.some(
     (d) => ['red', 'red2', 'waitLight'].includes(d.id) && isOn(outputs, d),
   );
-  const roads = w.roads || [];
-  for (const agent of sim.simAgents || []) {
-    if (redSignalActive || !roads.length) continue;
-    const road =
-      roads.find((r) =>
-        agent.kind === 'infra/pedestrian' ? r.kind === 'footpath' : r.kind !== 'footpath',
-      ) || roads[0];
-    const pts = sampleRoadPoints(road.points, road.curvature);
-    if (pts.length < 2) continue;
-    agent.progress = (agent.progress + dtSeconds * agent.speed * 0.05) % 1;
-    const idx = Math.min(pts.length - 2, Math.floor(agent.progress * (pts.length - 1)));
-    const localT = agent.progress * (pts.length - 1) - idx;
-    const a = pts[idx],
-      b = pts[idx + 1];
-    const nx = a.x + (b.x - a.x) * localT;
-    const nz = a.z + (b.z - a.z) * localT;
-    const ny = terrainHeightAt(w.terrain, nx, nz);
-    agent.pos = [round(nx, 2), round(ny, 2), round(nz, 2)];
-    agent.turn = round(Math.atan2(b.x - a.x, b.z - a.z), 3);
-  }
+  if (!redSignalActive) for (const agent of sim.simAgents || []) moveAgent(agent, w, dtSeconds);
 }
 
 // ---- The 3D scene -----------------------------------------------------------------------------
-// The world as the game's renderers draw it (objects, colliders, roofs, lamps, sky). In a
-// simulation (`playing`), outputs light lamps and open gates and agents move. Returns the model,
-// with each placed object's parts in model.objectParts.
+// Lamps of the program's: while a world has one, its street lights follow it instead of the dark.
+const LAMPS = ['led', 'porch', 'rgb', 'lightB'];
+// Garden lanterns, which carry their light in one box of glass.
+const LANTERNS = ['garden/lantern', 'garden/stone-lantern', 'garden/patio-lamp'];
+const LANTERN_GLASS = ['#e3d1a1', '#dac7a1', '#d6c28d'];
+// Dark enough for the lights to be on.
+export const isDark = ({ sunlight = 85, timeOfDay = 12 } = {}) =>
+  Number(sunlight) < 28 || Number(timeOfDay) < 5.5 || Number(timeOfDay) > 19.5;
+
+// Homes and other buildings, whose windows glow after dark as they do in the game's cities, all but
+// the odd one.
+const LIVED_IN = /^(building|home|town|modular)\//;
+const LIT_PANE = { color: '#ffd98a', emission: 0.75, opacity: 0.95 };
+const unlit = (m) =>
+  Math.abs(Math.sin(m.pos[0] * 12.9898 + m.pos[1] * 4.1 + m.pos[2] * 78.233) * 43758.5) % 1 < 0.22;
+
+// What an object of the world gives light from: { glows: parts with how bright they are by day and
+// by night, lamps: where their light falls from, panes: windows with how they look by day }.
+function lightsOf(kind, parts) {
+  const glows = [],
+    lamps = [],
+    panes = LIVED_IN.test(kind)
+      ? parts
+          .filter((m) => m.isWindow && !unlit(m))
+          .map((m) => ({
+            m,
+            day: { color: m.color, emission: m.emission || 0, opacity: m.opacity ?? 1 },
+          }))
+      : [],
+    lamp = (m, range, down = 0.2) =>
+      lamps.push({ pos: [m.pos[0], m.pos[1] - down, m.pos[2]], color: [1, 0.86, 0.62], range });
+  for (const m of parts) {
+    if (m.poolOpacity) glows.push({ m, key: 'opacity', day: 0, night: m.poolOpacity });
+    else if (m.streetLamp) {
+      glows.push({ m, key: 'emission', day: 0, night: 1 });
+      lamp(m, 10, 1);
+    } else if (m.nightLight) {
+      glows.push({ m, key: 'emission', day: m.emission || 0, night: m.nightLight });
+      if (m.lamp) lamp(m, 6);
+    } else if (m.shape === 'shade') {
+      glows.push({ m, key: 'emission', day: m.emission || 0, night: 0.7 });
+      lamp(m, 5);
+    } else if (LANTERNS.includes(kind) && LANTERN_GLASS.includes(m.color)) {
+      glows.push({ m, key: 'emission', day: 0, night: 0.9 });
+      lamp(m, 5.5, 0);
+    }
+  }
+  return { glows, lamps, panes };
+}
+
+// What a scene is made of: everything built for one object is kept under its id with what it was
+// built from (`key`), so that a scene made again takes over all that has not changed.
+const LISTS = [
+  'objects',
+  'colliders',
+  'roofs',
+  'windows',
+  'people',
+  'animals',
+  'vehicles',
+  'monuments',
+];
+// The ground as one number, to tell whether it has changed.
+function groundKey(terrain) {
+  if (!terrain) return 'none';
+  let h = 7;
+  for (const v of terrain.heights || []) h = (Math.imul(h, 31) + Math.round(v * 1000)) | 0;
+  for (const paint of terrain.paints || [])
+    h = (Math.imul(h, 31) + paint.charCodeAt(0) * 7 + paint.length) | 0;
+  return h + '|' + JSON.stringify(terrain.waters || []);
+}
+const LIVES = /^(person|animal|vehicle)\/|^infra\/(vehicle-car|pedestrian)$/;
+
+// The world as the game's renderers draw it (objects, colliders, roofs, lamps, sky; people, animals,
+// vehicles and landmarks for world-builder/living.js and the renderer). In a simulation (`playing`),
+// outputs light lamps and open gates. Returns the model, with each placed object's parts in
+// model.objectParts. `last`: the world's scene before this one: what has not changed is taken from
+// it, and it is returned itself when nothing has.
 export function buildWorldScene(
   w,
   {
     playing = false,
     outputs = {},
-    agents = [],
+    environment = w.environment,
     hideRoofs = false,
     maxVisibleStory = 10,
     layers = w.layers,
-    // Doors and gates opened by hand in a simulation, by object id.
+    // Doors and gates opened or closed by hand in a simulation, by object id.
     opened = null,
     // Imported models' measured sizes, by asset id ([w, h, d, centre y]), once each has loaded.
     // A model not yet measured gets a faint stand-in box in the editor and nothing in the game,
     // which draws the model itself.
     modelSizes = null,
+    last = null,
   } = {},
 ) {
-  const objects = [];
-  const colliders = [];
-  const roofs = [];
-  const lamps = [];
-
   const model = {
-    objects,
-    colliders,
-    roofs,
+    ...Object.fromEntries(LISTS.map((list) => [list, []])),
     rooms: [],
-    lamps,
+    lamps: [],
+    objectParts: new Map(),
+    made: new Map(),
     mesh(shape, pos, size, color, extra = {}) {
       const m = {
         shape,
@@ -503,7 +652,7 @@ export function buildWorldScene(
         rotation: [0, 0, 0],
         ...extra,
       };
-      objects.push(m);
+      this.objects.push(m);
       return m;
     },
     cylinder(x, y, z, r, h, color, extra = {}) {
@@ -514,89 +663,125 @@ export function buildWorldScene(
     },
     floorHeight: (x, z) => terrainHeightAt(w.terrain, x, z),
   };
+  let changed = !last;
+  const keep = (id, key, build) => {
+    const was = last?.made.get(id);
+    if (was?.key === key) {
+      for (const list of LISTS) for (const item of was.added[list]) model[list].push(item);
+      model.made.set(id, was);
+      return was.result;
+    }
+    changed = true;
+    const from = LISTS.map((list) => model[list].length),
+      result = build(),
+      added = Object.fromEntries(LISTS.map((list, i) => [list, model[list].slice(from[i])]));
+    model.made.set(id, { key, result, added });
+    return result;
+  };
 
   const layerMap = new Map((layers || DEFAULT_LAYERS).map((l) => [l.id, l]));
   const isLayerVisible = (layerId) => layerMap.get(layerId)?.visible !== false;
+  const ground = groundKey(w.terrain);
 
-  // 1. Sky
-  model.sky = addSky(model);
+  model.sky = keep('(sky)', '', () => addSky(model));
+  if (isLayerVisible('terrain'))
+    keep('(ground)', ground, () => buildTerrainMeshes(model, w.terrain));
+  if (isLayerVisible('infrastructure'))
+    keep('(roads)', ground + JSON.stringify(w.roads || []), () =>
+      buildRoadMeshes(model, w.roads, w.terrain, terrainHeightAt),
+    );
 
-  // 2. Terrain & Water
-  if (isLayerVisible('terrain')) buildTerrainMeshes(model, w.terrain);
-
-  // 3. Roads & Footpaths
-  if (isLayerVisible('infrastructure')) buildRoadMeshes(model, w.roads, w.terrain, terrainHeightAt);
-
-  // 4. Placed Objects (Buildings, Modular Parts, Furniture, Nature, IoT)
-  model.objectParts = new Map();
-  const activeOutputs = playing ? outputs : {};
-  const devices = worldDevices(w);
-  const anyLampOn = devices.some(
-    (d) => ['led', 'porch', 'rgb', 'lightB'].includes(d.id) && isOn(activeOutputs, d),
-  );
-  const gateActive = playing && gateOpen(w, activeOutputs);
+  const activeOutputs = playing ? outputs : {},
+    devices = worldDevices(w),
+    dark = isDark(environment),
+    byProgram = playing && devices.some((d) => LAMPS.includes(d.id)),
+    lit = byProgram ? devices.some((d) => LAMPS.includes(d.id) && isOn(activeOutputs, d)) : dark,
+    gateActive = playing && gateOpen(w, activeOutputs);
 
   for (const obj of w.objects || []) {
-    if (obj.hidden) continue;
-    if (!isLayerVisible(obj.layer || layerForKind(obj.kind))) continue;
-
-    // In a simulation, agents move and servo/gate doors open
-    let instanceObj = obj;
-    if (playing) {
-      const agent = agents.find((a) => a.objectId === obj.id);
-      if (agent) {
-        instanceObj = { ...obj, pos: agent.pos, turn: agent.turn };
-      } else if (opened?.has(obj.id)) {
-        instanceObj = { ...obj, props: { ...(obj.props || {}), doorOpen: true } };
-      } else if (
-        gateActive &&
-        (obj.kind === 'modular/gate' ||
-          obj.kind === 'modular/door' ||
-          obj.kind === 'building/garage' ||
-          obj.props?.behavior === 'servo')
-      ) {
-        instanceObj = { ...obj, props: { ...(obj.props || {}), doorOpen: true } };
-      }
-    }
-
+    if (obj.hidden || !isLayerVisible(obj.layer || layerForKind(obj.kind))) continue;
     const imported = obj.kind.startsWith('imported/') ? obj.kind.slice('imported/'.length) : null;
     if (imported && !modelSizes) {
       model.objectParts.set(obj.id, []);
       continue;
     }
-    const built = buildAssetInstance(model, instanceObj, {
-      hideRoofs,
-      maxVisibleStory,
-      deviceOutputs: activeOutputs,
-      importedSize: imported ? modelSizes.get(imported) : undefined,
-    });
-    model.objectParts.set(obj.id, built.parts);
-
-    // Point lights for lamps and streetlights that are on
-    if (
-      (anyLampOn && obj.kind === 'furniture/streetlight') ||
-      (obj.kind.startsWith('iot/') &&
-        ['led', 'porch', 'rgb'].includes(obj.props?.componentId || obj.kind.slice(4)) &&
-        (activeOutputs[obj.props?.pin] || 0) > 0)
-    ) {
-      lamps.push({
-        pos: [instanceObj.pos[0], instanceObj.pos[1] + 2.2, instanceObj.pos[2]],
+    // In a simulation, doors open by hand and gates by the program.
+    let instance = obj;
+    if (playing) {
+      const starts = obj.props?.doorOpen ?? getAssetSpec(obj.kind)?.defaultProps?.doorOpen ?? false,
+        byGate =
+          gateActive &&
+          (['modular/gate', 'modular/door', 'building/garage'].includes(obj.kind) ||
+            obj.props?.behavior === 'servo'),
+        doorOpen = byGate || (opened?.has(obj.id) ? !starts : starts);
+      if (doorOpen !== starts) instance = { ...obj, props: { ...(obj.props || {}), doorOpen } };
+    }
+    const importedSize = imported ? modelSizes.get(imported) : undefined,
+      on = obj.kind.startsWith('iot/') ? activeOutputs[obj.props?.pin] || 0 : 0,
+      { parts, lights } = keep(
+        obj.id,
+        JSON.stringify([
+          instance.kind,
+          instance.name,
+          instance.pos,
+          instance.turn,
+          instance.scale,
+          instance.props,
+          hideRoofs,
+          maxVisibleStory,
+          importedSize,
+          on,
+          // Whoever moved about in a simulation is back in their place after it.
+          LIVES.test(obj.kind) && playing,
+        ]),
+        () => {
+          const built = buildAssetInstance(model, instance, {
+            hideRoofs,
+            maxVisibleStory,
+            deviceOutputs: activeOutputs,
+            importedSize,
+          });
+          return { parts: built.parts, lights: lightsOf(obj.kind, built.parts) };
+        },
+      );
+    model.objectParts.set(obj.id, parts);
+    for (const { m, key, day, night } of lights.glows) m[key] = lit ? night : day;
+    for (const { m, day } of lights.panes) Object.assign(m, dark ? LIT_PANE : day);
+    if (lit) model.lamps.push(...lights.lamps);
+    if (on > 0 && ['led', 'porch', 'rgb'].includes(obj.props?.componentId || obj.kind.slice(4)))
+      model.lamps.push({
+        pos: [obj.pos[0], obj.pos[1] + 2.2, obj.pos[2]],
         color: [1.0, 0.92, 0.72],
         range: 9.5,
       });
-    }
+  }
+  if (!changed && model.made.size === last.made.size) {
+    last.lamps = model.lamps;
+    return last;
   }
   return model;
 }
+// The lamps nearest a place, as many as the renderer can light with.
+export const nearestLamps = (model, [x, , z], most = 8) =>
+  (model.lamps || [])
+    .map((lamp) => ({ lamp, d: (lamp.pos[0] - x) ** 2 + (lamp.pos[2] - z) ** 2 }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, most)
+    .map(({ lamp }) => lamp);
 
 // Finishes a scene for drawing (materials); kept apart so the editor can add its markers first.
-export const prepareWorldScene = (model) => (prepareWorldMaterials(model), model);
+export function prepareWorldScene(model) {
+  prepareWorldMaterials(model);
+  // Those are the game's own house's: a world has only what was put in it.
+  model.visualShadows = [];
+  return model;
+}
 
 // ---- Walking a world --------------------------------------------------------------------------
 // How far from the centre anyone can walk (the terrain is 128 m across), and how wide a walker is.
 export const WALK_LIMIT = 62;
 const BODY = 0.45;
-const blockedAt = (colliders, x, z) =>
+export const blockedAt = (colliders, x, z) =>
   colliders.some((c) => Math.abs(x - c.x) < c.w / 2 + BODY && Math.abs(z - c.z) < c.d / 2 + BODY);
 const inside = (v) => Math.max(-WALK_LIMIT, Math.min(WALK_LIMIT, v));
 // A step from [x, y, z] by (dx, dz) across the world: walls and solid objects stop it, sliding
@@ -621,17 +806,56 @@ export function startPosition(w, colliders) {
   return [sx, terrainHeightAt(w.terrain, sx, sz), sz];
 }
 
+// Which way they look first: towards what stands in the world, its devices most of all. As a turn
+// about the vertical, 0 being +z.
+export function startFacing(w, [x, , z]) {
+  let fx = 0,
+    fz = 0;
+  for (const { kind, pos, hidden } of w.objects || []) {
+    if (hidden) continue;
+    const dx = pos[0] - x,
+      dz = pos[2] - z,
+      far = Math.hypot(dx, dz);
+    if (far < 0.5) continue;
+    const weight = (kind.startsWith('iot/') ? 4 : 1) / (far * (1 + far / 20));
+    fx += dx * weight;
+    fz += dz * weight;
+  }
+  // Nothing on one side more than the other: the middle of the world.
+  return Math.hypot(fx, fz) > 0.05 ? Math.atan2(fx, fz) : Math.atan2(-x, -z);
+}
+
 // What a walker can use by hand: inputs (a button, keypad or card reader, by the signal it sets)
 // and doors and gates.
 const HAND_SIGNALS = { pressed: 'press', armed: 'press', docked: 'scan a card at' };
-const DOORS = ['modular/door', 'modular/gate', 'modular/wall-door', 'building/garage'];
+const HINGED = ['modular/door', 'modular/gate', 'modular/wall-door'];
 export function usable(obj) {
   if (obj.kind.startsWith('iot/')) {
     const signal = getComponentSpec(obj.props?.componentId || obj.kind.slice(4))?.signal;
     return HAND_SIGNALS[signal] ? { kind: 'input', signal, verb: HAND_SIGNALS[signal] } : null;
   }
-  if (DOORS.includes(obj.kind)) return { kind: 'door', verb: 'open or close' };
+  if (HINGED.includes(obj.kind)) return { kind: 'door', verb: 'open or close' };
+  if (
+    obj.kind.startsWith('building/') ||
+    getAssetSpec(obj.kind)?.defaultProps?.doorOpen !== undefined
+  )
+    return { kind: 'door', verb: 'open or close the doors of' };
   return null;
+}
+// Where an object is used from: its doors, for a building.
+function reachedAt(obj) {
+  const [x, , z] = obj.pos,
+    spots =
+      HINGED.includes(obj.kind) || obj.kind.startsWith('iot/')
+        ? [[0, 0]]
+        : obj.kind.startsWith('building/')
+          ? [[0, (Number(obj.props?.depth) || getAssetSpec(obj.kind)?.size?.[2] || 6) / 2]]
+          : doorPlaces(obj.kind),
+    turn = obj.turn || 0,
+    [sx, , sz] = Array.isArray(obj.scale) ? obj.scale : [obj.scale || 1, 1, obj.scale || 1],
+    c = Math.cos(turn),
+    s = Math.sin(turn);
+  return spots.map(([lx, lz]) => [x + lx * sx * c + lz * sz * s, z - lx * sx * s + lz * sz * c]);
 }
 // The nearest object within reach to use, as { obj, kind, verb }, or null.
 export function nearestUsable(w, [x, , z], reach = 2.6) {
@@ -640,9 +864,11 @@ export function nearestUsable(w, [x, , z], reach = 2.6) {
   for (const obj of w.objects || []) {
     if (obj.hidden) continue;
     const use = usable(obj);
-    if (!use) continue;
-    const d = Math.hypot(obj.pos[0] - x, obj.pos[2] - z);
-    if (d <= distance) [best, distance] = [{ obj, ...use }, d];
+    if (!use || Math.hypot(obj.pos[0] - x, obj.pos[2] - z) > 60) continue;
+    for (const [px, pz] of reachedAt(obj)) {
+      const d = Math.hypot(px - x, pz - z);
+      if (d <= distance) [best, distance] = [{ obj, ...use }, d];
+    }
   }
   return best;
 }

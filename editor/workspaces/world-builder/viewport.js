@@ -6,17 +6,19 @@ import * as THREE from '../../../public/vendor/three.module.min.js';
 import { TransformControls } from '/editor/three/TransformControls.js';
 import { OrbitControls } from '/editor/three/OrbitControls.js';
 import { GLTFLoader } from '/editor/three/loaders/GLTFLoader.js';
-import { ThreeWorldRenderer } from '../../../public/world/world-renderer-three.js';
+import { DetailedWorldRenderer } from '../../../public/world/world-renderer-detailed.js';
 import { worldSunlight } from '../../../public/world/world-materials.js';
 import { updateSky } from '../../../public/world/sky.js';
 import { multiply, perspective, lookAt, screenRay } from '../../../public/world/world-math.js';
 import { partBounds } from '../../../public/world/world-layout.js';
 import { terrainHeightAt } from '../../../public/world-builder/terrain.js';
 import { terrainGeometry, terrainMesh } from '../../../public/world-builder/terrain-mesh.js';
+import { blockedAt, nearestLamps } from '../../../public/world-builder/world.js';
+import { WorldLife } from '../../../public/world-builder/living.js';
 
 const FOV = 0.82;
-const ACCENT = 0x4f9cf9;
-const HOVER = 0xbfd9ff;
+const ACCENT = 0xf28c28;
+const HOVER = 0xffe0bd;
 const DANGER = 0xef6b6b;
 const TERRAIN_BRUSH_COLOR = 0x5fd38a;
 
@@ -119,7 +121,7 @@ export class WorldBuilderViewport {
       onCameraChange,
     });
 
-    this.renderer = new ThreeWorldRenderer(canvas);
+    this.renderer = new DetailedWorldRenderer(canvas);
     this.camera = new THREE.PerspectiveCamera((FOV * 180) / Math.PI, 1, 0.1, 1000);
     this.camera.position.set(18, 20, 28);
 
@@ -133,15 +135,16 @@ export class WorldBuilderViewport {
     this.hoveredId = null;
 
     // 3D Grid and Axis indicators
-    this.gridHelper = new THREE.GridHelper(112, 56, 0x4f9cf9, 0x2e3540);
+    this.gridHelper = new THREE.GridHelper(128, 64, 0xf2efe6, 0xf2efe6);
     this.gridHelper.position.y = 0.02;
     this.gridHelper.material.transparent = true;
-    this.gridHelper.material.opacity = 0.45;
+    this.gridHelper.material.opacity = 0.16;
     this.renderer.scene.add(this.gridHelper);
 
     this.axesHelper = new THREE.AxesHelper(6);
     this.axesHelper.position.set(0, 0.05, 0);
     this.axesHelper.renderOrder = 11;
+    this.axesHelper.visible = false;
     this.renderer.scene.add(this.axesHelper);
 
     // Selection, Hover, Brush, Footprint, and Road preview helpers
@@ -153,7 +156,7 @@ export class WorldBuilderViewport {
     this.gltfGroup = new THREE.Group();
     this.renderer.world.add(this.gltfGroup);
     // The ground: one smooth mesh (terrainSurface), made again when the terrain changes.
-    this.terrainMesh = terrainMesh();
+    this.terrainMesh = terrainMesh(null, this.renderer.detailed ? this.renderer.light : null);
     this.terrainKey = null;
     this.renderer.world.add(this.terrainMesh);
     this.renderer.scene.add(
@@ -207,6 +210,7 @@ export class WorldBuilderViewport {
     this.keysDown = new Set();
     this.gltfCache = new Map();
     this.gltfLoader = new GLTFLoader();
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)');
     this.lastFrameTime = performance.now();
 
     this.applySnap();
@@ -233,6 +237,7 @@ export class WorldBuilderViewport {
     this.tool = tool;
     this.footprintBox.visible = false;
     this.brushRing.visible = tool === 'terrain';
+    this.canvas.style.cursor = tool === 'select' ? '' : 'crosshair';
     if (tool !== 'road') {
       this.roadDraftPoints = [];
       this.updateRoadPreview();
@@ -483,7 +488,9 @@ export class WorldBuilderViewport {
   fitPartsToBox(holder, parts, color) {
     holder.visible = parts && parts.length > 0;
     if (!holder.visible) return;
-    const { min, max } = partBounds(parts);
+    // Not round what cannot be seen, such as the light a lamp throws when it is on.
+    const seen = parts.filter((p) => (p.opacity ?? 1) > 0.05);
+    const { min, max } = partBounds(seen.length ? seen : parts);
     const pad = 0.08;
     holder.position.set(0, 0, 0);
     holder.rotation.set(0, 0, 0);
@@ -626,6 +633,16 @@ export class WorldBuilderViewport {
         this.brushRing.visible = false;
       }
 
+      // How much room what is being placed will take.
+      if (this.tool === 'place') {
+        const [w, h, d] = this.placingSize || [1, 1, 1];
+        this.footprintBox.visible = !!hit;
+        if (hit) {
+          this.footprintBox.position.set(0, 0, 0);
+          this.footprintBox.box.position.set(hit[0], hit[1] + h / 2, hit[2]);
+          this.footprintBox.box.scale.set(w, h, d);
+        }
+      }
       if (this.tool === 'footprint' && this.footprintDrag && hit) {
         const step = this.snap ? 0.5 : 0.1;
         this.footprintDrag.x2 = Math.round(hit[0] / step) * step;
@@ -793,6 +810,7 @@ export class WorldBuilderViewport {
     requestAnimationFrame(this.frame);
     const dt = Math.min(0.1, Math.max(0.001, (time - this.lastFrameTime) / 1000));
     this.lastFrameTime = time;
+    this.step = dt;
     if (!this.session) return;
 
     if (this.flight) {
@@ -863,6 +881,8 @@ export class WorldBuilderViewport {
       wind: envCfg.wind ?? 12,
     };
 
+    // The same faint lines by day and by night.
+    this.gridHelper.material.opacity = 0.03 + 0.13 * daylight;
     const date = new Date(Date.UTC(2026, 2, 20, 0) + (tod - 145 / 15) * 3600000);
     const model = this.session.model;
     updateSky(model.sky, daylight, time / 1000, quality === 'low', 0, env, 0, {
@@ -878,17 +898,24 @@ export class WorldBuilderViewport {
       (0.92 * daylight + 0.1) * (1 - fogFactor * 0.1),
     ];
 
-    const shadows =
-      quality === 'low'
-        ? []
-        : (model.visualShadows || [])
-            .map((caster) => ({
-              caster,
-              d: (caster.x - target[0]) ** 2 + (caster.z - target[2]) ** 2,
-            }))
-            .sort((a, b) => a.d - b.d)
-            .slice(0, 12)
-            .map(({ caster }) => caster);
+    // People, animals and cars, who start again in their places with each simulation.
+    const playing = this.session.mode === 'play',
+      run = playing ? this.session.simAgents : null;
+    if (!this.life || this.lifeOf !== run) {
+      this.life = new WorldLife();
+      this.lifeOf = run;
+    }
+    if (this.livingModel !== model) this.life.keep((this.livingModel = model));
+    const ground = (x, z) => terrainHeightAt(this.session.world.terrain, x, z),
+      characters = this.life.update(model, {
+        agents: this.session.simAgents,
+        playing,
+        clock: time / 1000,
+        dt: this.step || 0,
+        still: this.calm.matches || (playing && this.session.simPaused),
+        floor: ground,
+        blocked: (x, z) => blockedAt(model.colliders, x, z),
+      });
 
     this.renderer.render({
       pixelWidth: c.width,
@@ -901,13 +928,20 @@ export class WorldBuilderViewport {
       day: daylight,
       sun: worldSunlight({ env, skyMode: 'simulated' }, model.sky?.ephemeris),
       time: time / 1000,
-      shadows,
+      shadows: [],
       wet: Math.min(1, (envCfg.rain || 0) / 100),
       haze: fogFactor * 0.85,
       fogOffset: Math.max(0, (1 - fogFactor) * 45),
-      lights: (model.lamps || []).slice(0, 8),
+      lights: nearestLamps(model, target, this.renderer.maxLamps || 8),
+      world: model,
       objects: model.objects,
-      characters: [],
+      characters,
+      cloud: fogFactor,
+      wind: Number(env.wind) || 0,
+      rain: Math.max(0, Math.min(100, Number(env.rain) || 0)),
+      clock: time / 1000,
+      step: this.step,
+      ground: (x, z) => terrainHeightAt(this.session.world.terrain, x, z),
     });
   }
 }

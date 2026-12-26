@@ -79,8 +79,6 @@
 .curr-card h3 {
   margin: 0;
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -95,7 +93,7 @@
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #101318;
+  background: var(--bg);
   font: 12px/1.45 var(--mono);
   white-space: pre-wrap;
 }
@@ -141,7 +139,6 @@
   border-radius: 999px;
   font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
 }
 
 .curr-step-badge.done {

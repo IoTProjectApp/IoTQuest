@@ -633,7 +633,7 @@ const disc = (s, r, y, n = 22) => {
     });
   }
 };
-const FEATURES = {
+export const FEATURES = {
   // Koi circling under stone lanterns and red maples.
   koi(s, theme) {
     s.paint('lake', '#143f46');

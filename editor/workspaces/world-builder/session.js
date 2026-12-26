@@ -1138,12 +1138,14 @@ export class WorldBuilderSession {
   togglePlayDoor(id) {
     if (this.mode !== 'play') return false;
     this.playOpened ??= new Set();
-    const open = !this.playOpened.has(id);
-    if (open) this.playOpened.add(id);
+    const changed = !this.playOpened.has(id);
+    if (changed) this.playOpened.add(id);
     else this.playOpened.delete(id);
     this.rebuildSceneModel();
     this.emit();
-    return open;
+    const obj = this.getObject(id),
+      starts = obj?.props?.doorOpen ?? getAssetSpec(obj?.kind)?.defaultProps?.doorOpen ?? false;
+    return changed ? !starts : starts;
   }
 
   // ---- 3D Scene Model Construction (Compatible with ThreeWorldRenderer) ----
@@ -1153,26 +1155,38 @@ export class WorldBuilderSession {
     const model = buildWorldScene(w, {
       playing,
       outputs: this.simOutputs,
-      agents: this.simAgents,
+      environment: (playing && this.simEnvironment) || w.environment,
       hideRoofs: this.hideRoofs,
       maxVisibleStory: this.maxVisibleStory,
       modelSizes: this.modelSizes,
       opened: playing ? this.playOpened : null,
+      last: this.model?.of === w.id ? this.model : null,
     });
-    this.objectParts = model.objectParts;
-
-    // Spawn Marker (visible in Edit Mode)
-    if (!playing && w.spawn) {
-      const [sx, , sz] = w.spawn;
-      const sy = terrainHeightAt(w.terrain, sx, sz);
-      w.spawn[1] = sy;
-      model.mesh('cylinder', [sx, sy + 0.04, sz], [1.3, 0.08, 1.3], '#4f9cf9', {
-        opacity: 0.75,
-        spawnMarker: true,
+    // Where players start is marked while the world is being edited.
+    const at = !playing && w.spawn;
+    if (at) at[1] = terrainHeightAt(w.terrain, at[0], at[2]);
+    const marked = at ? at.join() : '';
+    if (model === this.model && marked === this.model.marked) return this.model;
+    // A scene that is otherwise the same is only marked anew.
+    const scene =
+      model === this.model
+        ? { ...model, objects: model.objects.filter((m) => !m.spawnMarker) }
+        : model;
+    Object.assign(scene, { of: w.id, marked });
+    if (at) {
+      const extra = { spawnMarker: true, rounded: false };
+      scene.mesh('cylinder', [at[0], at[1] + 0.05, at[2]], [1.5, 0.05, 1.5], '#e8772e', {
+        ...extra,
+        opacity: 0.45,
+        emission: 0.25,
+      });
+      scene.mesh('torus', [at[0], at[1] + 0.07, at[2]], [1.7, 0.1, 1.7], '#ff9a4d', {
+        ...extra,
+        emission: 0.55,
       });
     }
-
-    this.model = prepareWorldScene(model);
+    this.objectParts = scene.objectParts;
+    this.model = prepareWorldScene(scene);
     return this.model;
   }
 

@@ -195,7 +195,7 @@ function pose(animal, t, walking = false, grazing = false) {
       step = stride * 0.1,
       lift = Math.max(0, stride) * 0.045;
     mesh.pos[0] = animal.x + (lx + dx + step) * cos + lz * sin;
-    mesh.pos[1] = ly + dy + lift;
+    mesh.pos[1] = ly + dy + lift + (animal.y || 0);
     mesh.pos[2] = animal.z - (lx + dx + step) * sin + lz * cos;
     mesh.rotation = [
       restRotation[0],

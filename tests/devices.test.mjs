@@ -46,10 +46,16 @@ function world(city = 'legacy') {
 }
 const solid = (m) => (m.opacity ?? 1) > 0.5 && m.droplet === undefined;
 
+// Devices only the World Builder offers (public/world-builder/assets.js).
+const WORLD_BUILDER_ONLY = ['display', 'gas', 'keypad', 'rfid', 'smoke'];
+
 test('every component has a body of its own', () => {
   const { install } = world(),
     seen = new Map();
-  assert.deepEqual(Object.keys(DEVICE_BODIES).sort(), components.map((c) => c.id).sort());
+  assert.deepEqual(
+    Object.keys(DEVICE_BODIES).sort(),
+    [...components.map((c) => c.id), ...WORLD_BUILDER_ONLY].sort(),
+  );
   for (const c of components) {
     const [r] = install([c.id]),
       shape = JSON.stringify(

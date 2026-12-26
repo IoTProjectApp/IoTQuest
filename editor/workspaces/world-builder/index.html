@@ -21,24 +21,26 @@
       <!-- World Selector & Quick Actions -->
       <label class="city">
         <span>World</span>
-        <select class="select" id="world-select" title="Active world project"></select>
+        <select class="select" id="world-select" title="The world being edited"></select>
       </label>
-      <button class="button icon-only" id="new-world" title="Create new world project"></button>
-      <button class="button icon-only" id="dup-world" title="Duplicate current world"></button>
+      <button class="button icon-only" id="new-world" title="New world"></button>
+      <button class="button icon-only" id="dup-world" title="Duplicate this world"></button>
 
       <div class="divider"></div>
 
       <!-- Transform & Selection Tools -->
       <div class="segmented" id="transform-tools" role="group" aria-label="Transform tools">
         <button data-mode="select" class="active" title="Select objects (V)">Select</button>
-        <button data-mode="translate" title="Move selected object (G)">Move</button>
-        <button data-mode="rotate" title="Rotate selected object (R)">Rotate</button>
-        <button data-mode="scale" title="Scale selected object (S)">Scale</button>
+        <button data-mode="translate" title="Move the selected object (G)">Move</button>
+        <button data-mode="rotate" title="Turn the selected object (R)">Turn</button>
+        <button data-mode="scale" title="Resize the selected object (S)">Resize</button>
       </div>
 
-      <button class="button" id="duplicate" title="Duplicate selected object (⌘D)">
-        Duplicate
-      </button>
+      <button
+        class="button icon-only"
+        id="duplicate"
+        title="Duplicate the selected object (⌘D)"
+      ></button>
       <button class="button icon-only" id="undo" title="Undo (⌘Z)"></button>
       <button class="button icon-only" id="redo" title="Redo (⇧⌘Z)"></button>
 
@@ -48,35 +50,34 @@
       <button
         class="button"
         id="mode-play"
-        title="Run the world's program and try it in Play Mode"
+        title="Run the world's program and try it here"
       ></button>
-      <button class="button" id="playtest" title="Open in full IoT Quest Game (⌘P)"></button>
+      <button class="button" id="playtest" title="Open this world in the game (⌘P)"></button>
       <button class="button primary" id="save" title="Save worlds to project (⌘S)"></button>
     </header>
 
     <!-- Main 4-Pane Workspace: Left Panel, Centre 3D Viewport, Right Inspector, Bottom Hierarchy & Status -->
     <div class="wb-layout">
-      <!-- Left Panel: Searchable Asset Library & Building Tools -->
+      <!-- Tool rail, as in every workspace: what the panel beside it is for -->
+      <nav class="tools" id="left-tabs" aria-label="Building tools">
+        <button
+          data-tab="assets"
+          class="active"
+          title="Buildings, furniture, people and devices to place"
+        >
+          Assets
+        </button>
+        <button data-tab="terrain" title="Shape and paint the land, add water, scatter plants">
+          Terrain
+        </button>
+        <button data-tab="footprint" title="Draw a building on the ground">Building</button>
+        <button data-tab="roads" title="Draw roads, paths and driveways">Roads</button>
+        <button data-tab="iot" title="The program that runs the devices">Program</button>
+        <button data-tab="project" title="Settings, models, import and export">Project</button>
+      </nav>
       <aside class="wb-left" aria-label="Asset library and building tools">
-        <nav class="wb-tool-tabs" id="left-tabs" role="tablist">
-          <button data-tab="assets" class="active" title="Asset library & modular building parts">
-            Assets
-          </button>
-          <button data-tab="terrain" title="Sculpt, paint, water & scatter terrain">Terrain</button>
-          <button data-tab="footprint" title="Draw building footprint & generate walls/floors">
-            Footprint
-          </button>
-          <button data-tab="roads" title="Draw roads, footpaths & intersections">Roads</button>
-          <button data-tab="iot" title="Program Arduino C++ & MicroPython for world devices">
-            IoT Code
-          </button>
-          <button data-tab="project" title="Project settings, GLB/GLTF import & export">
-            Project
-          </button>
-        </nav>
-
-        <!-- Tab 1: Searchable Asset Library -->
-        <div class="wb-tab-body" id="tab-assets">
+        <!-- Tab 1: Asset library (library.js) -->
+        <div class="wb-tab-body wb-library" id="tab-assets">
           <div class="wb-search-bar">
             <label class="search">
               <span class="search-icon" id="search-icon"></span>
@@ -84,24 +85,23 @@
                 class="input"
                 id="asset-search"
                 type="search"
-                placeholder="Search buildings, parts, furniture, IoT…"
+                placeholder="Search assets"
+                aria-label="Search assets"
               />
             </label>
             <button
               class="toggle icon-only"
               id="fav-filter"
               aria-pressed="false"
-              title="Show only favourite assets"
+              title="Show only favourites"
             ></button>
           </div>
-          <div class="wb-category-pills" id="asset-categories"></div>
-          <div class="wb-place-options">
-            <label class="wb-check">
-              <input type="checkbox" id="flatten-on-place" checked />
-              <span>Flatten terrain under placed buildings</span>
-            </label>
-          </div>
+          <div class="wb-trail" id="asset-trail" hidden></div>
           <div class="wb-asset-grid" id="asset-grid"></div>
+          <label class="wb-check wb-place-options">
+            <input type="checkbox" id="flatten-on-place" checked />
+            <span>Level the ground under placed buildings</span>
+          </label>
         </div>
 
         <!-- Tab 2: Terrain Sculpt, Paint, Water & Scatter -->
@@ -123,48 +123,43 @@
       <!-- Centre: Interactive 3D Viewport -->
       <main class="wb-centre">
         <div class="view wb-viewport-wrap">
-          <canvas id="canvas" tabindex="0" aria-label="3D World Builder Viewport"></canvas>
+          <canvas id="canvas" tabindex="0" aria-label="The world in 3D"></canvas>
 
           <!-- Floating Viewport Controls -->
           <div class="wb-viewport-bar">
             <div class="segmented" id="camera-modes" role="group" aria-label="Camera mode">
-              <button data-cam="orbit" class="active" title="Orbit camera (Mouse drag + wheel)">
-                Orbit
+              <button
+                data-cam="orbit"
+                class="active"
+                title="Look from above: drag to turn, scroll to zoom"
+              >
+                Overview
               </button>
-              <button data-cam="first-person" title="First-person / Fly camera (WASD + Mouse)">
-                First-Person
+              <button data-cam="first-person" title="Walk: W A S D and drag to look round">
+                Walk
               </button>
             </div>
-            <button class="button" id="focus-btn" title="Focus on selected object (F)">
-              Focus
-            </button>
-            <button class="button icon-only" id="zoom-in" title="Zoom in (+)">+</button>
-            <button class="button icon-only" id="zoom-out" title="Zoom out (-)">−</button>
-            <label class="wb-inline-control" title="Camera movement speed">
+            <label class="wb-inline-control" title="How fast the camera moves">
               <span>Speed</span>
               <input type="range" id="cam-speed" min="2" max="36" step="1" value="12" />
             </label>
+            <div class="spacer"></div>
             <button
               class="toggle"
               id="toggle-snap"
               aria-pressed="true"
-              title="Snap transforms to grid & angles"
+              title="Snap to the grid and to 15° steps"
             >
               Snap
             </button>
-            <button
-              class="toggle"
-              id="toggle-grid"
-              aria-pressed="true"
-              title="Show 3D reference grid"
-            >
+            <button class="toggle" id="toggle-grid" aria-pressed="true" title="Show the grid">
               Grid
             </button>
             <button
               class="toggle"
               id="toggle-axis"
-              aria-pressed="true"
-              title="Show XYZ axis indicator"
+              aria-pressed="false"
+              title="Show the X, Y and Z directions"
             >
               Axes
             </button>
@@ -172,32 +167,38 @@
               class="toggle"
               id="toggle-roofs"
               aria-pressed="false"
-              title="Hide roofs to inspect and furnish building interiors"
+              title="Take the roofs off to furnish the rooms"
             >
-              Hide Roofs
+              Hide roofs
             </button>
-            <label
-              class="wb-inline-control"
-              title="Filter visible building storeys for interior editing"
-            >
-              <span>Storey ≤</span>
+            <label class="wb-inline-control" title="Show the storeys up to this one">
+              <span>Storeys</span>
               <select class="select" id="story-filter">
                 <option value="10">All</option>
-                <option value="1">1F</option>
-                <option value="2">2F</option>
-                <option value="3">3F</option>
+                <option value="1">Ground</option>
+                <option value="2">Up to 2</option>
+                <option value="3">Up to 3</option>
               </select>
             </label>
           </div>
+          <div class="wb-zoom" role="group" aria-label="Zoom">
+            <button
+              class="button icon-only"
+              id="focus-btn"
+              title="Go to the selected object (F)"
+            ></button>
+            <button class="button icon-only" id="zoom-in" title="Zoom in (+)"></button>
+            <button class="button icon-only" id="zoom-out" title="Zoom out (−)"></button>
+          </div>
 
           <!-- Play Mode Live Simulation Overlay -->
-          <section class="wb-play-hud" id="play-hud" hidden aria-label="Play Mode Simulation">
+          <section class="wb-play-hud" id="play-hud" hidden aria-label="Simulation">
             <div class="wb-play-header">
-              <strong>Play Mode · Live IoT Simulation</strong>
+              <strong>Running</strong>
               <div class="wb-play-actions">
                 <button class="button" id="sim-pause">Pause</button>
                 <button class="button" id="sim-reset">Reset</button>
-                <button class="button danger" id="sim-stop">Return to Edit Mode</button>
+                <button class="button danger" id="sim-stop">Stop</button>
               </div>
             </div>
             <div class="wb-play-body" id="play-hud-body"></div>
@@ -205,28 +206,29 @@
 
           <div class="hover-label" id="hover-label" hidden></div>
           <div class="toast" id="toast" role="status" hidden></div>
-          <div class="loading" id="loading" hidden>Loading World Builder…</div>
+          <div class="loading" id="loading" hidden>Opening the World Builder</div>
         </div>
 
         <!-- Bottom Panel: Scene Hierarchy, Layers, Status Messages & Contextual Instructions -->
         <footer class="wb-bottom" aria-label="Scene hierarchy and status bar">
           <div class="wb-hierarchy-pane">
             <div class="wb-hierarchy-header">
-              <strong>Scene Hierarchy</strong>
+              <strong>In this world</strong>
               <input
                 class="input wb-hierarchy-search"
                 id="hierarchy-search"
                 type="search"
-                placeholder="Filter scene objects…"
+                placeholder="Filter"
+                aria-label="Filter the objects in this world"
               />
-              <button class="button" id="group-btn" title="Group selected objects (⌘G)">
+              <button class="button" id="group-btn" title="Group the selected objects (⌘G)">
                 Group
               </button>
-              <button class="button" id="ungroup-btn" title="Ungroup selected objects">
+              <button class="button" id="ungroup-btn" title="Ungroup the selected objects">
                 Ungroup
               </button>
-              <button class="button" id="unhide-all-btn" title="Unhide all hidden objects">
-                Unhide All
+              <button class="button" id="unhide-all-btn" title="Show every hidden object">
+                Show all
               </button>
             </div>
             <div class="wb-hierarchy-columns">
@@ -238,15 +240,15 @@
             <span id="status-counts">0 objects</span>
             <span class="wb-complexity-warn" id="complexity-warn" hidden></span>
             <span class="wb-contextual-hint" id="hint">
-              Select a tool on the left or click an object in the 3D viewport.
+              Choose an asset on the left, or click something in the world.
             </span>
-            <span class="wb-autosave-msg" id="autosave-msg">Autosave active</span>
+            <span class="wb-autosave-msg" id="autosave-msg"></span>
           </div>
         </footer>
       </main>
 
       <!-- Right Panel: Properties Inspector -->
-      <aside class="inspector wb-inspector" id="inspector" aria-label="Object Properties"></aside>
+      <aside class="inspector wb-inspector" id="inspector" aria-label="Properties"></aside>
     </div>
 
     <!-- Hidden file inputs for GLB/GLTF model import and JSON project import -->

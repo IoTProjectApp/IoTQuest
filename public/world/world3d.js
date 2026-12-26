@@ -1,9 +1,9 @@
-import { closeHouse, updateHouse } from './house-front.js';
-import { setTreesBack, settleFurniture } from './settle-furniture.js';
+import { buildWorldModel } from './build-world.js';
+import { updateHouse } from './house-front.js';
 import { openBuildings } from './open-roofs.js';
 import { prepareWorldMaterials, worldSunlight } from './world-materials.js';
 import { WebGLWorldRenderer, color } from './world-renderer-webgl.js';
-import { addCommunityWorld, updateCommunityWorld, STREET_LIGHT_LEVEL } from './community-world.js';
+import { updateCommunityWorld, STREET_LIGHT_LEVEL } from './community-world.js';
 import { landmarkLevels, updateLandmarkCourt } from './landmark-court.js';
 import { COURT } from './landmark-places.js';
 import { updateLandscape } from './landscape.js';
@@ -49,9 +49,7 @@ import {
   rayBox,
 } from './world-math.js';
 import { createWorldModel } from './world-model.js';
-import { createRegionalModel } from './regions.js';
-import { applyWorldLayout } from './world-layout.js';
-import { addOwnPeople, routineFor, routinePose } from '../people/people-settings.js';
+import { routineFor, routinePose } from '../people/people-settings.js';
 import { updateClouds } from './clouds.js';
 // Left-right flip used to draw mirrored homes.
 const MIRROR = new Float32Array([-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -69,19 +67,8 @@ export { frustumTest, isSoftwareRenderer } from './world-renderer-webgl.js';
 const atHome = (x, z) => Math.abs(x) < 15 && Math.abs(z) < 13.4;
 // How far off (metres) people turn their heads to the technician.
 const NOTICE = 4.6;
-// A destination's world: built by code, with the town around it and the hand-placed changes saved by
-// the world editor (data/world-layout.js).
-export function buildWorldModel(id) {
-  const model = createRegionalModel(id || 'legacy');
-  model.cityId = id || 'legacy';
-  addCommunityWorld(model, locationById(id));
-  // People added in the Character Editor (data/people.js) join after the hand-placed changes.
-  applyWorldLayout(model, id || 'legacy');
-  setTreesBack(model);
-  settleFurniture(model);
-  closeHouse(model);
-  return addOwnPeople(model, id || 'legacy');
-}
+// Re-exported for the editor and the tools that import it from here.
+export { buildWorldModel };
 // Which way of walking someone has: a clip set in the Character Editor, or one of two, always the
 // same for the same person.
 const walkOf = (key, woman, set) =>

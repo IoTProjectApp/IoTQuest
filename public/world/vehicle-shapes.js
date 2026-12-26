@@ -602,7 +602,7 @@ function van(b) {
       tuck: (z, y) => max(0, y - 1.05) * 0.1,
     });
   b.use('window', () => {
-    body.over(0.74, 1.36, 0.9);
+    body.over(0.74, 1.36, 0.9, { lift: 0.034 });
     body.flank(
       (t) => 0.2,
       (t) => mix(1.26, 0.82, t),

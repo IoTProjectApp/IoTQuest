@@ -139,7 +139,7 @@ export class AnimalHerd {
     for (const animal of this.animals) {
       if (!LOOKS[animal.kind]) continue;
       const away = Math.hypot(animal.x - frame.eye[0], frame.eye[1], animal.z - frame.eye[2]),
-        pixels = visible({ pos: [animal.x, 0.9, animal.z], size: [3, 2.4, 3] }),
+        pixels = visible({ pos: [animal.x, 0.9 + (animal.y || 0), animal.z], size: [3, 2.4, 3] }),
         shown = !animal.hidden && away < FAR && pixels > 5,
         shape =
           shown &&
@@ -173,7 +173,7 @@ export class AnimalHerd {
       // prettier-ignore
       own.uPlace.value.set(
         c, 0, s, animal.x,
-        0, scale, 0, 0,
+        0, scale, 0, animal.y || 0,
         -s, 0, c, animal.z,
         0, 0, 0, 1,
       );

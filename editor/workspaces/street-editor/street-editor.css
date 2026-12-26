@@ -32,7 +32,7 @@
   gap: 8px;
 }
 .view-tools .toggle {
-  background: rgb(18 21 25 / 85%);
+  background: var(--glass);
   backdrop-filter: blur(6px);
 }
 #run.running {

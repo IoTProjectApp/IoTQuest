@@ -73,7 +73,7 @@ const MODES = {
 // Built trees the Trees tool can move and remove (edit groups).
 const BUILT_TREE = /^(landscape|garden)\/tree/;
 const BUILT_WATER = { 'landscape/lake': 'The lake', 'landscape/river': 'The river' };
-const ACCENT = 0x4f9cf9,
+const ACCENT = 0xf28c28,
   DANGER = 0xef6b6b;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smooth = (t) => t * t * (3 - 2 * t);

@@ -20,6 +20,9 @@ async function run(args) {
       process.execPath,
       [
         '--test',
+        // CI draws the world in software on a small machine: files that ran side by side there
+        // took each other's time until clicks and waits ran out.
+        ...(process.env.CI ? ['--test-concurrency=1'] : []),
         '--test-reporter=spec',
         '--test-reporter-destination=stdout',
         '--test-reporter=tap',

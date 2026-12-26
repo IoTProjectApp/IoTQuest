@@ -226,6 +226,33 @@ test('the close-up looks past what stands in front', () => {
   assert.notDeepEqual([open.yaw, open.pitch], [blocked.yaw, blocked.pitch]);
 });
 
+test('close up, whoever stands in the way is left out, and their simple figure with them', () => {
+  for (const rigged of [true, false]) {
+    const { w, state, install } = world();
+    install(['led']);
+    w.inspect('led');
+    w.snapCamera();
+    w.model.characters = rigged ? [] : null;
+    const figure = w.model.actors.find((a) => a.id === 'player').parts,
+      side = w.mirrored ? -1 : 1,
+      // Where they are, as far from the device towards the camera, or behind it.
+      stand = (far) => {
+        const x = w.currentTarget[0] + Math.sin(w.yaw) * side * far,
+          z = w.currentTarget[2] + Math.cos(w.yaw) * far;
+        for (const m of figure) m.pos = [x, 1, z];
+        if (rigged) w.model.characters = [{ key: 'player', x, z, standIn: figure }];
+        const drawn = new Set(w.withoutThoseInTheWay());
+        return figure.filter((m) => drawn.has(m)).length;
+      };
+    assert.ok(state.devices.length && figure.length > 5);
+    assert.equal(stand(w.currentDistance), 0, 'at the camera');
+    assert.equal(stand(1), 0, 'before the device');
+    assert.equal(stand(-2), figure.length, 'behind the device');
+    w.leaveDevice();
+    assert.equal(stand(1), figure.length, 'no longer close up');
+  }
+});
+
 test('a device says what it reads or does', () => {
   const [soil, temp, pir, led, servo] = defaults(['soil', 'temp', 'pir', 'led', 'servo'], 'ESP32'),
     env = { soil: 32, temp: 24.26, motion: 1 },

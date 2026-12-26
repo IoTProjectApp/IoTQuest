@@ -558,6 +558,23 @@ export class World3D {
       aside = Math.abs(from[0] * way[1] - from[1] * way[0]);
     return along > 0 && along < this.currentDistance + 0.5 && aside < 0.55;
   }
+  // The objects to draw: all of them, but close up not the figures of those in the way. Renderers
+  // that draw rigged people would show the figure again for anyone whose character is left out.
+  withoutThoseInTheWay() {
+    const { model } = this;
+    if (!this.inspecting) return model.objects;
+    const figures = model.characters
+        ? model.characters.map((c) => ({ x: c.x, z: c.z, meshes: c.standIn || [] }))
+        : [
+            ...model.actors.map((a) => a.parts),
+            ...(model.extraPeople || []).map((p) => p.standIn || p.person.meshes),
+            ...(model.community ? this.walkers() : []).map((w) => w.standIn),
+          ]
+            .filter((meshes) => meshes.length)
+            .map((meshes) => ({ x: meshes[0].pos[0], z: meshes[0].pos[2], meshes })),
+      hidden = new Set(figures.filter((f) => this.inTheWay(f)).flatMap((f) => f.meshes));
+    return hidden.size ? model.objects.filter((o) => !hidden.has(o)) : model.objects;
+  }
   // Back to where the camera was before the close-up.
   leaveDevice() {
     if (!this.inspecting) return;
@@ -1902,7 +1919,7 @@ export class World3D {
       // Looking at the sky is through the technician's own eyes, so their body is left out.
       objects: this.skyView
         ? this.model.objects.filter((o) => o.actor !== 'player')
-        : this.model.objects,
+        : this.withoutThoseInTheWay(),
       // Rigged people for renderers that draw them (see three-characters.js); the others draw
       // each one's stand-in figure, which is already among the objects.
       characters: (this.model.characters || []).filter(

@@ -471,7 +471,12 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
       await page.evaluate(() => fetch('game.js').then((r) => r.text())),
       /release two/,
     );
-    await Promise.all([page.waitForEvent('load'), page.click('#updateBar button')]);
+    // The click and the reload both wait their turn behind a town that is still opening, which on
+    // CI's slow machines (no graphics chip) can take longer than the usual half minute.
+    await Promise.all([
+      page.waitForEvent('load', { timeout: 90000 }),
+      page.click('#updateBar button', { timeout: 90000 }),
+    ]);
     const after = await page.evaluate(async () => ({
       caches: (await caches.keys()).filter((k) => k.startsWith('iotquest-')),
       game: await fetch('game.js').then((r) => r.text()),

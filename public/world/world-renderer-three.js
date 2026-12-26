@@ -9,6 +9,7 @@ import {
   writeInstance,
   geometryKey,
   frustumTest,
+  drawsInSoftware,
   isSoftwareRenderer,
   color,
 } from './world-renderer-webgl.js';
@@ -34,7 +35,7 @@ export class ThreeWorldRenderer {
     this.canvas = canvas;
     this.three = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !drawsInSoftware(),
       alpha: false,
       powerPreference: 'high-performance',
     });
@@ -149,7 +150,10 @@ export class ThreeWorldRenderer {
   shape(key) {
     let g = this.geometries[key];
     if (!g) {
-      const { positions, normals } = geometry(key);
+      // A key's ':low' ending asks for the simpler version of a shape (see geometryKey).
+      const { positions, normals } = geometry(key.replace(/:low$/, ''), {
+        low: key.endsWith(':low'),
+      });
       g = this.geometries[key] = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));

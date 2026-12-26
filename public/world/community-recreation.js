@@ -355,15 +355,19 @@ function buildOutdoorPlot(model, { b, origin, box }) {
     cylinder(0, 1.3, -2, 0.25, 1.1, '#adb9af', { surface: 'stone' });
     cylinder(0, 1.9, -2, 1, 0.15, '#c5ccc0', { surface: 'stone' });
     cylinder(0, 2.02, -2, 0.9, 0.04, '#68c7cf', { surface: 'water' });
-    const jet = cylinder(0, 2.6, -2, 0.09, 1.2, '#90e1df', { opacity: 0.85, surface: 'water' });
+    const jet = cylinder(0, 2.6, -2, 0.09, 1.2, '#90e1df', {
+      opacity: 0.85,
+      surface: 'water',
+      // For the detailed renderer (water.js): the bowl's radius, and how far below lies the basin.
+      fountainJet: { bowl: 1, below: 1.28 },
+    });
     // Droplets: an inner ring arcs from the jet into the upper bowl, an outer ring spills from
     // the bowl's rim into the basin. Ripples spread across the basin.
     const droplet = () =>
-      add(0, -20, -2, 0.1, 0.22, 0.1, '#d4f1f2', {
-        surface: 'water',
-        rounded: false,
-        fountainSpray: true,
-      });
+      Object.assign(
+        add(0, -20, -2, 0.09, 0.2, 0.09, '#d4f1f2', { surface: 'water', fountainSpray: true }),
+        { shape: 'sphere' },
+      );
     fountain = {
       centre: [origin.x + b.x, origin.z + b.z - 2],
       jet,

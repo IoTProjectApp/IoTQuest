@@ -56,7 +56,8 @@ export function furnishingTransform(prop, design) {
     return {
       origin: [-6.1, -2.5],
       x: -6.1,
-      z: -2.5 + [-0.18, 0, 0.18][design.dining],
+      // A good metre inside the front door, so there is room to come in.
+      z: -2.8 + [-0.12, 0, 0.12][design.dining],
       angle: 0,
     };
   return null;

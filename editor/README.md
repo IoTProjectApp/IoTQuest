@@ -350,7 +350,7 @@ With the file empty, or with roads and junctions that use none of `lanes`, `bend
 
 ## Character Editor
 
-The game's people are rigged, motion-captured characters (Mixamo models in `public/models/people`). Code decides who plays each person, what they wear and which clips they play. The Character Editor lets you change any of that, for one person or for everyone at once.
+The game's people are rigged characters of its own that move as recorded people do (`public/models/people`, made by `scripts/people`). Code decides who plays each person, what they wear and which clips they play. The Character Editor lets you change any of that, for one person or for everyone at once.
 
 ### Layout
 
@@ -500,7 +500,7 @@ export default {
 ```
 
 - **The game** (`public/people/character-clips.js`) adds each valid entry to its clips, and the renderer loads each file after the game's own clips. With the file empty the game is exactly as before (`tests/character-clips.test.mjs`).
-- **Publishing a clip:** `public/models/` is not committed, because Mixamo's terms keep their files out of this public repository. Commit `public/data/clips.js` here, and add the clip's `.glb` to the private models repository (`IoTProjectApp/iotquest-models`, folder `people/`), then update `COMMIT` in `scripts/fetch-models.mjs`. Until a clip's file is there, anyone set to play it stands in the Idle clip instead.
+- **Publishing a clip:** clips brought in here are git-ignored (`public/models/people/clip-*.glb`), because many places they come from, Mixamo among them, do not allow their files in a public repository. If yours may be published, commit `public/data/clips.js` and add the file with `git add -f`. Until a clip's file is there, anyone set to play it stands in the Idle clip instead.
 
 ### Making clips
 
@@ -541,7 +541,7 @@ Waving: {
 
 1. Pick the file. Its skinned pieces are fitted to the game's form (`editor/workspaces/character-editor/model-import.js`):
    - **Bones** are renamed to Mixamo's (`mixamorig:Hips`, `mixamorig7Hips`, `mixamorig_Hips`, `Armature|Hips`, `Hips_01` and Ready Player Me's plain `Hips` all become `mixamorigHips`), so the game's clips play on it by name. It needs the main 19 bones (hips, spine, neck, head, both arms down to the hands, both legs down to the feet); a model without them is refused with the ones it lacks. Without `Spine2` or the toes it is accepted, and the panel says what sits less well.
-   - **Stood up** (head above hips), **turned** to face forward (its left hip on +x), with its **hips as high as the game's people's** (0.977 m) and its feet on the ground.
+   - **Stood up** (head above hips), **turned** to face forward (its left hip on +x), with its **hips as high as the game's people's** (0.927 m) and its feet on the ground.
    - **In centimetres under a 0.01 scale**, each bone keeping its rest turn, each piece rebound to the moved bones, its materials made the game's (an untextured piece keeps its colour). Pieces that are not rigged are left out, and counted.
 2. It shows on stage wearing the picked person's clothes and playing their clips: switch **Standing** and **Walking** to try it. Outfits are measured from the body, as on the game's own models; recolouring the top and bottom needs separate pieces named like Mixamo's (`Shirt`, `Pants`; a Ready Player Me `…Outfit_Top`/`…Outfit_Bottom` is renamed to match).
 3. Name it (letters and digits, starting with a capital, not taken), choose **A man** or **A woman** (how it is listed), set its **height** against the game's people (worked out from the file when its units are metres or centimetres), and click **Add to the game**.
@@ -597,7 +597,7 @@ export default {
 ```
 
 - **The game** (`public/people/character-models.js`) draws an imported model from its one file near and far (the game's own have a light version for distance and software WebGL), scaled by its height. A setting that names a model the game does not have plays that person as built. With the file empty the game is exactly as before (`tests/character-models.test.mjs`).
-- **Publishing a model:** as with clips, commit `public/data/models.js` here and add the model's `.glb` to the private models repository, then update `COMMIT` in `scripts/fetch-models.mjs`. Until its file is there, anyone set to it is drawn as their jointed stand-in figure.
+- **Publishing a model:** as with clips, the file is git-ignored; if it may be published, commit `public/data/models.js` and add the model's `.glb` with `git add -f`. Until its file is there, anyone set to it is drawn as their jointed stand-in figure.
 - **Not imported:** a model's own animations (import them as clips), extra rigid parts parented to bones, and models whose skeleton is not Mixamo-style (rig them in Mixamo first).
 - **Ids:** an added person's id is `own:` and the name they were added with as a slug (`own:new-person-1`), and stays put when they are renamed, so their looks (kept under that id in `public/data/characters.js`) stay theirs.
 - **Positions** are world metres, `[x, z]`, to the centimetre.
@@ -825,7 +825,7 @@ Saved worlds are playable in the game. With any saved, the destination screen ge
 - **Progress:** each world's program, language and pass are saved in the browser under `iotquest-worlds-v1`, apart from the game's own save, so a world can never change a player's game progress. A play-test from the editor reads and saves nothing.
 - **With no worlds saved, the game is exactly as before:** nothing is added to the page (`tests/world-play.test.mjs`).
 - **Terrain** is saved as one height and one surface per 4 m cell (32 × 32 over 128 m). It is drawn as one smooth surface through those heights (Catmull-Rom between cell centres, four vertices a cell, surfaces blended into their neighbours), and objects stand on the same surface, so they never float above or sink into what you see.
-- **Imported models are files, not part of `worlds.js`.** Saving writes each one to `public/models/worlds/<id>.glb` (a `.gltf` is converted to `.glb` when it is imported) and the world keeps only `file: "models/worlds/<id>.glb"`. Ids come from the model's name and are never reused for a different model; copies of a world share their models' files. Until you save, a new model's bytes are held by the workspace, so undo steps and the browser autosave stay small. `public/models/` is kept out of this public repository (the people's models are there too): to ship a world with an imported model, add its `.glb` to the private models repository and update `COMMIT` in `scripts/fetch-models.mjs`, as for imported clips.
+- **Imported models are files, not part of `worlds.js`.** Saving writes each one to `public/models/worlds/<id>.glb` (a `.gltf` is converted to `.glb` when it is imported) and the world keeps only `file: "models/worlds/<id>.glb"`. Ids come from the model's name and are never reused for a different model; copies of a world share their models' files. Until you save, a new model's bytes are held by the workspace, so undo steps and the browser autosave stay small. `public/models/worlds/` is git-ignored, because many places models come from do not allow their files in a public repository: to ship a world whose model may be published, add its file with `git add -f`.
 - **Older saves and exported projects** carry models packed into the file as base64 (`dataUrl`). Opening one moves them out: the workspace shows unsaved changes, and the next save writes their files. An exported `.iotworld.json` still carries its models packed in, so it opens on any machine.
 - **Undo** covers every change to a world, its prefabs and favourites: environment sliders (a whole drag is one step), the program (typing is one step until something else changes), the language, favourites and saved prefabs. In Play Mode the sliders change only the running simulation.
 - **Hidden and locked** are separate: a locked object cannot be moved or edited, but it can still be hidden and shown.

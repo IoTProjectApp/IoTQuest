@@ -10,7 +10,6 @@ import {
   changes,
   describe,
   donorsFor,
-  MODEL_PIECES,
 } from '../../../public/people/character-wardrobe.js';
 import { icon } from '../../ui/icons.js';
 
@@ -50,9 +49,7 @@ export function wardrobeSection(own, look, { locked = null } = {}) {
     head = `<div class="section-head"><h3>Their own clothes</h3><button class="link" data-wardrobe-reset ${'wardrobe' in (own.outfit || {}) ? '' : 'disabled'}>Put them back</button></div>`;
   if (locked)
     return `<section class="wardrobe">${head}<p class="note">${icon('lock', 14)} ${escape(locked)}</p></section>`;
-  if (MODEL_PIECES[model] && !canChange(model))
-    return `<section class="wardrobe">${head}<p class="note">${escape(model)} is made in one piece, with clothes painted on, so they cannot come off. Choose another model under “Played by” to change them.</p></section>`;
-  if (!MODEL_PIECES[model])
+  if (!canChange(model))
     return `<section class="wardrobe">${head}<p class="note">Clothes can be changed on the game's own models only.</p></section>`;
   const row = (region) => {
     const own = describe(model, region),

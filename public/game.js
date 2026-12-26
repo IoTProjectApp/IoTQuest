@@ -17,6 +17,7 @@ import {
   sendConversationMessage,
   nearestCharacter,
 } from './people/conversations.js';
+import { Turns } from './people/liveliness.js';
 import {
   components,
   missions,
@@ -79,6 +80,7 @@ import { securityCases, dashboardQuests } from './quests/challenges.js';
 import { dashboardHTML, dashboardLiveHTML } from './ui/dashboard-view.js';
 import { BoardLink, readingsToEnv, outputLine, boardProgram } from './sim/hardware.js';
 import { boardPanelHTML } from './ui/board-view.js';
+import { townMap, mapOffset } from './ui/town-map.js';
 import {
   parseQuestFile,
   loadCustomQuests,
@@ -292,6 +294,10 @@ let tab = 'code',
   errorLine = null,
   npcTime = 0;
 let activeConversation = null;
+// Who is speaking in the open chat: the two take turns, each for as long as their words take to say
+// (people/liveliness.js).
+let chatTurns = new Turns();
+const chatSaid = new WeakSet();
 const greetingTracker = createGreetingTracker();
 const mission = () =>
   activeFault?.track === 'custom'
@@ -893,7 +899,10 @@ function renderAreas() {
 // teacher quest or other challenge, and a running program; otherwise it starts that building's
 // quest.
 const keepCurrentProject = () => free || !!activeFault || running;
-function enterArea(name, { keepProject = false } = {}) {
+// Whether the technician came to where they are working on foot, and so stays there afterwards.
+let walkedIn = false;
+// stay: they are standing in it already, and start work where they are.
+function enterArea(name, { keepProject = false, stay = false } = {}) {
   let a = allAreas().find((a) => a[0] === name);
   if (!a) return;
   const native = a[3]?.communityType,
@@ -916,8 +925,12 @@ function enterArea(name, { keepProject = false } = {}) {
     else if ((a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation) && !free)
       $('freeBtn').click();
   }
-  world3d?.returnToProperty();
-  if (native) world3d?.focusCommunityArea(name);
+  walkedIn = stay;
+  if (stay) world3d.workIn(name);
+  else {
+    world3d?.returnToProperty();
+    if (native) world3d?.focusCommunityArea(name);
+  }
   focusArea = a;
   view = 'detail';
   zoom = 1.9;
@@ -925,14 +938,14 @@ function enterArea(name, { keepProject = false } = {}) {
     x: a[1],
     y: a[2] + (a[3]?.regionalNeighbour || a[3]?.civicSection || a[3]?.recreation ? 0 : 5),
   };
-  state.player = world3d?.findFree(landing) ?? landing;
+  if (!stay) state.player = world3d?.findFree(landing) ?? landing;
   const p = toWorld(state.player);
   greetingTracker.acknowledge({ x: p[0], z: p[2] }, characterPositions());
   save();
   $('worldTip').textContent = 'Press E to install devices here';
   setMapView();
   if (native) {
-    world3d?.snapCamera();
+    if (!stay) world3d?.snapCamera();
     setLayout('split');
     renderMission();
     switchTab('inventory');
@@ -958,24 +971,33 @@ function setMapView() {
     ? 'none'
     : 'translate(' + tx + '%,' + ty + '%) scale(' + zoom + ')';
   world3d?.setView(view, a, zoom);
+  if ($('followCamera')) $('followCamera').setAttribute?.('aria-pressed', 'false');
+  showView();
+}
+// Names where the picture is: the room or view chosen or, out walking, the place the technician is in.
+function showPlace() {
+  const walking = view === 'world' && world3d?.follow,
+    name =
+      focusArea?.[0] ??
+      (view === 'house'
+        ? 'Inside the house'
+        : view === 'garden'
+          ? 'The garden'
+          : (walking && world3d.placeName?.(state.player)) ||
+            currentLocation()?.city ||
+            'Willowbrook home');
+  if ($('location').dataset.place === name) return;
+  $('location').dataset.place = name;
+  $('location').innerHTML = icon('map-pin') + esc(name);
+}
+// Says which view it is: the roofs' button, the minimap, the name of the place and the view buttons.
+function showView() {
+  const a = focusArea;
   updateRoofToggle();
   // The minimap matches the 3D view, which draws the community (and its buildings close up)
   // unflipped even when the home is mirrored.
-  $('minimap')?.classList.toggle(
-    'mirrored',
-    !!world3d?.model.mirrored && !world3d.communityView && !world3d.indoorArea,
-  );
-  if ($('followCamera')) $('followCamera').setAttribute?.('aria-pressed', 'false');
-  $('location').innerHTML =
-    icon('map-pin') +
-    esc(
-      a?.[0] ??
-        (view === 'house'
-          ? 'Inside the house'
-          : view === 'garden'
-            ? 'The garden'
-            : currentLocation()?.city || 'Willowbrook home'),
-    );
+  $('minimap')?.classList.toggle('mirrored', !!world3d?.mirrored);
+  showPlace();
   $('returnBtn').hidden = view === 'world';
   const inside =
     a && (a[0].includes('room') || ['Kitchen', 'Bathroom', 'Garage', 'Bedroom'].includes(a[0]));
@@ -989,12 +1011,27 @@ function setMapView() {
       ),
     );
 }
-// Leaving a community workstation drops its room bounds and brings the player back home.
+// Leaving a community workstation brings the player back home, unless they walked there.
 function leaveCommunityArea() {
-  if (!world3d?.indoorArea) return;
-  world3d.returnToProperty();
+  const working = world3d?.indoorArea;
+  world3d?.returnToProperty();
+  if (!working || walkedIn) return;
   state.player = world3d.findFree({ x: 48, y: 77 });
   updatePlayer();
+}
+// On foot the technician goes wherever they like: walking out of where they were working ends the
+// work there, and once they walk out of the picture the camera comes along.
+function keepUp() {
+  const left = world3d.indoorArea && !world3d.stillIn(state.player);
+  if (left) {
+    world3d.leaveArea();
+    walkedIn = true;
+  } else if (world3d.follow || world3d.communityView || world3d.inPicture(state.player)) return;
+  view = 'world';
+  focusArea = null;
+  world3d.walkAlong();
+  showView();
+  $('followCamera').setAttribute('aria-pressed', 'true');
 }
 function changeView(v) {
   if (state.layout === 'code') setLayout('split');
@@ -1003,6 +1040,14 @@ function changeView(v) {
   focusArea = v === 'house' ? ['House', 34, 25] : v === 'garden' ? ['Garden', 74, 52] : null;
   zoom = v === 'world' || v === 'sky' || v === 'landscape' ? 1 : 1.5;
   setMapView();
+}
+// Where a place is first seen from: close beside the technician.
+function arriveBesideTechnician() {
+  if (!world3d?.arrive) return;
+  world3d.arrive(state.player);
+  updateRoofToggle();
+  $('minimap')?.classList.toggle('mirrored', !!world3d.model.mirrored);
+  $('followCamera').setAttribute('aria-pressed', 'true');
 }
 document
   .querySelectorAll('[data-view]')
@@ -1013,10 +1058,12 @@ $('resetCamera').onclick = () => {
   $('followCamera').setAttribute('aria-pressed', 'false');
 };
 $('zoomIn').onclick = () => {
+  if (world3d?.zoomFollowing?.(true)) return;
   zoom = Math.min(3, zoom + 0.25);
   setMapView();
 };
 $('zoomOut').onclick = () => {
+  if (world3d?.zoomFollowing?.(false)) return;
   zoom = Math.max(view === 'landscape' ? 0.6 : 1, zoom - 0.25);
   if (zoom === 1 && !['sky', 'landscape', 'community'].includes(view)) {
     leaveCommunityArea();
@@ -1032,8 +1079,27 @@ function updatePlayer() {
   $('player').querySelector('.player-body').textContent = state.appearance;
   $('player').querySelector('small').textContent = state.name === 'Technician' ? 'You' : state.name;
   $('player').querySelector('small').style.setProperty?.('--toolkit', state.color);
-  $('miniPlayer').style.left = state.player.x + '%';
-  $('miniPlayer').style.top = state.player.y + '%';
+  showOnMinimap();
+}
+// The minimap: the home and garden, or away from it the town with the technician in the middle.
+let mappedTown = null;
+function showOnMinimap() {
+  showPlace();
+  const away = !!world3d?.model.community && !world3d.atHome(state.player),
+    map = $('minimap'),
+    dot = $('miniPlayer').style;
+  map?.classList.toggle('in-town', away);
+  dot.left = away ? '50%' : state.player.x + '%';
+  dot.top = away ? '50%' : state.player.y + '%';
+  if (!away) return;
+  if (mappedTown !== world3d.model) {
+    mappedTown = world3d.model;
+    $('miniTown').innerHTML = townMap(mappedTown);
+  }
+  const [x, , z] = toWorld(state.player),
+    [left, top] = mapOffset(mappedTown, x, z);
+  $('miniTown').style.transform =
+    `translate(${Math.round(left + map.clientWidth / 2)}px, ${Math.round(top + map.clientHeight / 2)}px)`;
 }
 function move(dir, amount = 1.1) {
   if (view === 'sky') return;
@@ -1174,6 +1240,7 @@ function walk(dt) {
   state.player = world3d.steer(state.player, [...ways], dt, { reduced: state.reduced });
   if (state.player.x === x && state.player.y === y) return;
   updatePlayer();
+  keepUp();
   checkResidentGreetings();
 }
 let visitFrame = 0;
@@ -1204,7 +1271,11 @@ $('jump').onclick = () => canWalk() && world3d?.jump();
 // (enterArea lands the technician 5 units from the point, beside that room's resident).
 const INSTALL_RADIUS = 6;
 function nearestArea() {
-  const distance = (a) => Math.hypot(a[1] - state.player.x, a[2] - state.player.y);
+  const distance = (a) => Math.hypot(a[1] - state.player.x, a[2] - state.player.y),
+    // In one of the town's buildings, anywhere on its floor will do.
+    place = world3d?.placeAt?.(state.player),
+    here = place && nativeAreas().find((a) => a[0] === place);
+  if (here) return { area: here, distance: 0, inside: true };
   const area = allAreas().reduce((best, a) => (distance(a) < distance(best) ? a : best), areas[0]);
   return { area, distance: distance(area) };
 }
@@ -1242,12 +1313,12 @@ function interact() {
     openConversation(character.key);
     return;
   }
-  const { area: near, distance } = nearestArea();
+  const { area: near, distance, inside } = nearestArea();
   if (distance > 13) {
     toast('Walk closer to a room, garden bed, or installation point.');
     return;
   }
-  enterArea(near[0], { keepProject: keepCurrentProject() });
+  enterArea(near[0], { keepProject: keepCurrentProject(), stay: inside });
   switchTab('inventory');
   toast('You’re at ' + near[0] + '. Choose a component to install.');
 }
@@ -4343,6 +4414,7 @@ function openConversation(key, area) {
     location: currentLocation() ?? null,
   });
   activeConversation.section = character?.section;
+  chatTurns = new Turns();
   // They react to the chat, or to the quests they are thanking the technician for.
   world3d?.reactTo(key, activeConversation.thanked.length ? 'thanks' : 'chat');
   // Thanks are said once; chats count towards each of this resident's quests in progress reports.
@@ -4353,9 +4425,18 @@ function openConversation(key, area) {
   save();
   renderConversation();
 }
+const chatClock = () => performance.now() / 1000;
+function sayNew(chat) {
+  for (const message of chat.messages)
+    if (!chatSaid.has(message)) {
+      chatSaid.add(message);
+      chatTurns.say(message.speaker === 'player' ? 'player' : 'npc', message.text, chatClock());
+    }
+}
 function renderConversation() {
   const chat = activeConversation;
   if (!chat) return;
+  sayNew(chat);
   const wasOpen = $('modal').open;
   $('modalTitle').textContent = 'A chat with ' + chat.resident;
   $('modalBody').innerHTML = conversationHTML(chat, state.name || 'You');
@@ -4850,6 +4931,7 @@ function showLocation() {
   renderSectionResidents();
   state.player = world3d?.findFree({ x: 48, y: 77 }) ?? { x: 48, y: 77 };
   changeView('world');
+  arriveBesideTechnician();
   renderMission();
   renderRegionalWeather();
   updatePlayer();
@@ -4941,6 +5023,8 @@ if (typeof fetch === 'function' && typeof $('globeCanvas')?.getContext === 'func
     travelController = controller;
   });
 renderRegionalWeather();
+// How near someone is, in metres, for their name to show while the technician walks about.
+const NAMED_WITHIN = 14;
 function projectWorldLabels(engine) {
   if (view !== 'sky' && !$('modal').open) {
     const near = talkTarget(engine);
@@ -5087,6 +5171,16 @@ function projectWorldLabels(engine) {
       continue;
     }
     const part = actor.parts.find((p) => p.shape === 'sphere' && p.local[1] === 1.27);
+    // Out walking, only the people near the technician are named.
+    if (
+      actor.area &&
+      engine.follow &&
+      !engine.indoorArea &&
+      Math.hypot(part.pos[0] - p[0], part.pos[2] - p[2]) > NAMED_WITHIN
+    ) {
+      if (residentEl) residentEl.style.visibility = 'hidden';
+      continue;
+    }
     place(
       $(
         actor.area
@@ -5282,6 +5376,7 @@ function startWorld(createRenderer) {
         skyDate: state.skyDate,
         skyStartHour: labState().startHour,
         talkingNpc: $('modal').open ? activeConversation?.key : null,
+        speaking: chatTurns.speaking(chatClock()),
         paused: labState().paused,
         routine: state.routinesEnabled
           ? residentRoutine(labState().elapsedMs, labState().startHour)
@@ -5304,6 +5399,8 @@ function startWorld(createRenderer) {
     renderSectionResidents();
     state.player = world3d.findFree(state.player);
     setMapView();
+    // The player may already be in a town by the time the world is ready to draw.
+    if (!state.travelScreen) arriveBesideTechnician();
     updatePlayer();
   } catch (e) {
     $('graphicsMessage').textContent = e.message;

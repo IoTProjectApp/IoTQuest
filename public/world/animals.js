@@ -133,6 +133,8 @@ export function addAnimal(model, kind, paddock, seed) {
     [x0, z0, x1, z1] = paddock,
     animal = {
       kind,
+      coat,
+      patch,
       paddock,
       rand,
       x: x0 + 1 + rand() * (x1 - x0 - 2),
@@ -144,6 +146,7 @@ export function addAnimal(model, kind, paddock, seed) {
       parts: [],
     };
   const scale = livestockModels[kind] ? 1 + Math.sin(seed * 1.7) * 0.035 : 1;
+  animal.size = scale;
   for (const [shape, local, size, colour, role, options = {}] of BODIES[kind]) {
     const fill = colour === 'coat' ? coat : colour === 'patch' ? patch : colour,
       mesh = model.mesh(
@@ -167,6 +170,8 @@ export function addAnimal(model, kind, paddock, seed) {
 }
 
 function pose(animal, t, walking = false, grazing = false) {
+  // What it is doing, for the detailed renderer's own animals (animal-herd.js).
+  Object.assign(animal, { walking, grazing });
   const cos = Math.cos(animal.heading),
     sin = Math.sin(animal.heading),
     bob = walking ? Math.abs(Math.sin(t * 6 + animal.phase)) * 0.04 : 0,

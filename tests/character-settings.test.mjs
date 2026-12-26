@@ -129,8 +129,8 @@ test('the world plays each person with their set model, clothes and clips', () =
       assert.equal(tech.outfit.pack, undefined, 'tool pack off');
       assert.equal(tech.outfit.top, '#2244aa');
       assert.ok(tech.outfit.toolbelt, 'the tool belt stays on');
-      // Their uniform's top is Kate's own, so there is nothing for her to borrow.
-      assert.equal(tech.outfit.wardrobe.top, undefined);
+      // The uniform is their own clothes in the uniform's colours: nothing is borrowed.
+      assert.equal(tech.outfit.wardrobe?.top, undefined);
       assert.ok(tech.clips.some((c) => c.name === 'Talking'));
       assert.deepEqual(
         squatter.clips.map((c) => c.name),
@@ -166,13 +166,7 @@ test('the judo class can be dressed and recast, but keeps its moves', () => {
   );
 });
 
-test(
-  'every model a setting names exists',
-  {
-    skip: !existsSync('public/models/people/animations.json') && 'character models not downloaded',
-  },
-  () => {
-    for (const [id, own] of Object.entries(CHARACTER_SETTINGS.people))
-      if (own.model) assert.ok(existsSync(`public/models/people/${own.model}.glb`), id);
-  },
-);
+test('every model a setting names exists', () => {
+  for (const [id, own] of Object.entries(CHARACTER_SETTINGS.people))
+    if (own.model) assert.ok(existsSync(`public/models/people/${own.model}.glbz`), id);
+});

@@ -57,7 +57,7 @@ if (channel) {
 // Offline support: stamp the service worker with every built file and a content version, so
 // installed copies update on the next visit after a deploy.
 const files = await listFiles('dist/client');
-// The character models (about 45 MB) load as people come into view and are not stored for
+// The character models (about 18 MB) load as people come into view and are not stored for
 // offline play; offline, the game draws its own jointed figures in their place.
 const UNCACHED = new Set(['sw.js']);
 const uncached = (f) => UNCACHED.has(f) || f.startsWith('models/');

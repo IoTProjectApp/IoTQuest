@@ -61,12 +61,6 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Check formatting
         run: npm run check
-      # From the private IoTProjectApp/iotquest-models (a read-only token in the MODELS_TOKEN
-      # secret); without it, as on pull requests from forks, the model tests are skipped.
-      - name: Download character models
-        run: node scripts/fetch-models.mjs
-        env:
-          MODELS_TOKEN: ${{ secrets.MODELS_TOKEN }}
       - name: Run tests
         if: needs.changes.outputs.data-only != 'true'
         run: npm test
@@ -106,10 +100,6 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Download character models
-        run: node scripts/fetch-models.mjs
-        env:
-          MODELS_TOKEN: ${{ secrets.MODELS_TOKEN }}
       # A failed test gets one more try; one that passes then is flagged as flaky, not failed.
       - name: Run browser tests
         run: node scripts/run-browser-tests.mjs ${{ matrix.files }}
@@ -171,7 +161,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      # Each branch downloads the character models it was tested with, once it has the script.
+      # Only for a branch from before the game had people of its own, which downloads its models.
+      # Once main has them, this step and the MODELS_TOKEN secret can go.
       - name: Download character models
         run: |
           for branch in main dev; do

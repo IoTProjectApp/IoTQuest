@@ -25,11 +25,11 @@ const person = (key = 'Maya', extra = {}) => ({
 });
 const settings = (people, defaults = {}) => ({ version: 1, defaults, people });
 
-test('with no reactions saved, nobody reacts and characters are left exactly as they were', () => {
+test('with no reactions saved, people only wave to the technician, and nobody else is changed', () => {
   assert.deepEqual(CHARACTER_SETTINGS.defaults.reactions, undefined);
   const reactions = new Reactions();
   for (const trigger of Object.keys(TRIGGERS))
-    assert.equal(reactions.fire('Maya', trigger, 0), null);
+    assert.equal(reactions.fire('Maya', trigger, 0)?.clip, trigger === 'near' ? 'Wave' : undefined);
   const before = person('Maya', { x: 1 });
   const after = reactions.apply(structuredClone(before), 5, {
     player: { x: 1.2, z: 0 },

@@ -29,6 +29,8 @@ const legacyCopies = async () => {
 };
 // Web fonts are optional, so a cached copy is fine and saves a round trip.
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+const FONT_WAIT_MS = 8000;
+const STORED = new Set(PRECACHE.map((path) => new URL(path, self.location).href));
 
 // Unbuilt (development) copy: stay out of the way so code changes always show.
 const DEV = VERSION === 'dev';
@@ -82,6 +84,10 @@ self.addEventListener('fetch', (event) => {
   if (!sameOrigin && !FONT_HOSTS.includes(url.hostname)) return;
   // Weather is live data: never serve it from the cache.
   if (sameOrigin && url.pathname.includes('/api/')) return;
+  // Files that are not stored (the people's models) go straight to the server. Passing through here
+  // they would keep this version busy, and the browser holds a new one back until it is done: on a
+  // slow connection "Update" seemed to do nothing until the people had arrived.
+  if (sameOrigin && request.mode !== 'navigate' && !STORED.has(url.href)) return;
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       // Navigations to the game ("/", "/?x") use the stored game page; other pages (teacher.html)
@@ -91,7 +97,11 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(key, { ignoreSearch: request.mode === 'navigate' });
       if (cached) return cached;
       try {
-        const response = await fetch(request);
+        // A network that never answers for the fonts must not hold a new version back either.
+        const response = await fetch(
+          request,
+          sameOrigin ? {} : { signal: AbortSignal.timeout(FONT_WAIT_MS) },
+        );
         // Only fonts are added as they are used; game files come from the versioned install.
         if (!sameOrigin && (response.ok || response.type === 'opaque'))
           cache.put(request, response.clone());

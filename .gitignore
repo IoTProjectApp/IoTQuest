@@ -44,11 +44,15 @@ next-env.d.ts
 # browser test failure screenshots and traces
 /test-results/
 
-# Source art (Mixamo FBX downloads); only converted, compressed models are committed.
+# Bodies and clips imported in the Character Editor, and models imported in the World Builder: often
+# from places (Mixamo, for one) whose terms do not allow the files in a public repository. The game's
+# own people are committed; one of your own that may be published can be added with `git add -f`.
+public/models/people/clip-*.glb
+public/models/people/model-*.glb
+public/models/worlds/
+# Pictures and files the game's people are made from (scripts/people).
 assets-src/
-# Character models: downloaded from the private IoTProjectApp/iotquest-models by
-# scripts/fetch-models.mjs (Mixamo files may not be published in this public repository).
-public/models/
+__pycache__/
 
 # World editor (editor/): its own Electron install.
 editor/node_modules/

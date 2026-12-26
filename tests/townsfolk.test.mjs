@@ -87,7 +87,10 @@ test('a model chosen in the Character Editor is dressed in what it can wear', ()
   const kit = castingFor('football:1', '', { woman: true, model: 'Shannon' });
   assert.equal(kit.model, 'Shannon');
   sound(kit);
-  assert.equal(castingFor('football:1', '', { model: 'Alex' }).outfit.wardrobe, undefined);
+  // Nobody borrows their own clothes, and an imported model keeps what it came in.
+  assert.equal(kit.outfit.wardrobe.top, undefined);
+  assert.equal(castingFor('football:1', '', { model: 'Alex' }).outfit.wardrobe.top, 'Shannon');
+  assert.equal(castingFor('football:1', '', { model: 'Imported' }).outfit.wardrobe, undefined);
   for (const chosen of TECHNICIAN_LOOKS) {
     const { model, outfit, appearance } = technicianLook(chosen);
     sound({ model, outfit, appearance });
@@ -106,10 +109,7 @@ test('the settings offer the technicians there are', () => {
   // Whatever is saved, someone is there.
   assert.equal(technicianLook('?'), technicianLook(TECHNICIAN_LOOKS[0]));
   for (const chosen of TECHNICIAN_LOOKS)
-    assert.ok(
-      !existsSync('public/models/people/animations.json') ||
-        existsSync(`public/models/people/${technicianLook(chosen).model}.glb`),
-    );
+    assert.ok(existsSync(`public/models/people/${technicianLook(chosen).model}.glbz`));
 });
 
 test('hair painted on black is solid where there is hair and clear where there is not', () => {

@@ -28,7 +28,7 @@ import { detailCommunity } from './community-details.js';
 import { applyNativeCommunityOutputs } from '../quests/community-quests.js';
 import { CommunitySimulation } from './community-sim.js';
 import { residentialLots } from './community-residences.js';
-import { fromWorld } from './world-math.js';
+import { fromWorld, toWorld } from './world-math.js';
 import { tagLooseParts } from './world-detach.js';
 import { addLandmarkCourt } from './landmark-court.js';
 
@@ -265,13 +265,23 @@ export function addCommunityWorld(model, location, { streets } = {}) {
   }
   if (model.farm) model.farm.driveway = drawFarmDriveway({ box, origin, sim });
   for (const c of sim.map.crossings) {
+    if (c.pavement) continue;
     const a = sim.map.walks.nodes[c.a],
       b = sim.map.walks.nodes[c.b],
       length = Math.hypot(b.x - a.x, b.z - a.z),
       dir = [(b.x - a.x) / length, (b.z - a.z) / length];
-    // Zebra stripes: short along the crossing, 2 m across it.
-    for (let t = 0.5; t < length; t += 1.5)
-      piece(a.x + dir[0] * t, 0.14, a.z + dir[1] * t, dir, 0.7, 0.025, 2, '#f5efe0');
+    // Zebra stripes: short along the crossing, 2 m across it, from kerb to kerb (it starts and ends
+    // on the pavement). The way past the loading yard is pavement, striped only where its driveways
+    // cross.
+    const stripes = Math.floor((length - 4.4) / 1.5);
+    for (let i = 0; i <= stripes; i++) {
+      const t = length / 2 + (i - stripes / 2) * 1.5;
+      if (
+        c.junction !== 'yard' ||
+        sim.map.yardDrives.some((d) => Math.abs(a.x + dir[0] * t - d.x) < d.width / 2 - 0.3)
+      )
+        piece(a.x + dir[0] * t, 0.14, a.z + dir[1] * t, dir, 0.7, 0.025, 2, '#f5efe0');
+    }
   }
   for (const [id, edges] of Object.entries(sim.map.walks.edges))
     for (const edge of edges) {
@@ -301,7 +311,14 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     if (b.type === 'parking') {
       // Drawn from the simulation's footprint, which is also what a click on the lot selects.
       box(b.x, 0.11, b.z, b.w, 0.08, b.d, '#89958d');
-      for (let x = b.x - 6; x <= b.x + 6; x += 4) box(x, 0.16, b.z, 0.1, 0.03, b.d - 3, '#f3ebc8');
+      // Bays along the back, clear of the lane in front of them, and the driveways to the road.
+      for (let x = b.x - 6; x <= b.x + 6; x += 4)
+        box(x, 0.16, b.z - 1.5, 0.1, 0.03, b.d - 3.4, '#f3ebc8');
+      const front = b.z + b.d / 2;
+      for (const d of sim.map.yardDrives)
+        box(d.x, 0.115, (front + d.z - 6) / 2, d.width, 0.05, d.z - 6 - front, '#858e86', {
+          surface: 'asphalt',
+        });
       continue;
     }
     const facade = ['warehouse', 'factory'].includes(b.type)
@@ -338,7 +355,13 @@ export function addCommunityWorld(model, location, { streets } = {}) {
     for (let x = b.x - b.w / 2 + 2; x < b.x + b.w / 2 - 1; x += 4)
       lights.push(box(x, 2, b.z - b.d / 2 + 0.2, 2, 1.2, 0.1, '#8fb8c5'));
     if (b.type === 'shop') {
-      doors.push(box(b.x, 1.25, b.z + b.d / 2, 3, 2.5, 0.16, '#81b8c7'));
+      // Two glass leaves that close the doorway and slide away into the walls beside it.
+      for (const side of [-1, 1]) {
+        const leaf = box(b.x + side, 1.25, b.z + b.d / 2, 2, 2.5, 0.1, '#81b8c7', {
+          opacity: 0.55,
+        });
+        doors.push(Object.assign(leaf, { slideTo: side * 1.95, slid: 0 }));
+      }
       box(b.x - 6, 0.7, b.z, 6, 1.4, 1.5, '#a07c56', { solid: true });
       box(b.x + 6, 1, b.z, 3, 2, 2, '#b8d4d5', { solid: true });
     }
@@ -350,7 +373,7 @@ export function addCommunityWorld(model, location, { streets } = {}) {
         box(x, 1, b.z - 3, 5, 2, 4, '#ba946b', { solid: true });
         box(x, 2.5, b.z - 3, 5.5, 0.2, 4.5, '#576b6a');
       }
-      box(22, 0.14, 37, 7, 0.12, 7, '#c7ba9c');
+      box(22, 0.14, 35.4, 5.4, 0.12, 6.8, '#c7ba9c');
     }
     if (b.type === 'factory') {
       // Cylindrical flue and its collar bands are supplied by the architecture pass.
@@ -367,7 +390,7 @@ export function addCommunityWorld(model, location, { streets } = {}) {
         box(x, 1.7, b.z - 4, 3, 3.4, 3, '#819ca0', { solid: true });
     }
   }
-  barriers.push(box(30, 0.85, 37, 0.15, 0.18, 5, '#ddaa54'));
+  barriers.push(box(30, 0.85, 36.3, 0.15, 0.18, 5, '#ddaa54'));
   signals.push(...buildTrafficSignals({ sim, box }));
   walks.node('road-control-approach', 11, 8);
   walks.node('road-control-station', 11, 11);
@@ -773,7 +796,7 @@ export function addCommunityWorld(model, location, { streets } = {}) {
       parts,
       color: worker.shirt,
       area: worker.area,
-      section: `${worker.role} · ${worker.area} quest`,
+      section: `${worker.area} quest`,
     };
     model.actors.push(actor);
     return actor;
@@ -864,15 +887,36 @@ function tagTownGroups(model, { sim, origin, furnishings, busStops }) {
       if (lot) c.editGroup = lot;
     }
 }
+// The shop's door follows the program that drives it (the automatic door quest); without one it
+// opens by itself. Whoever walks right up to it can always get through.
+function slideDoors(doors, outputs, state, seconds) {
+  if (!doors.length) return;
+  const [x, , z] = state.player ? toWorld(state.player) : [Infinity, 0, Infinity],
+    middle = [0, 2].map((k) => doors.reduce((sum, d) => sum + d.pos[k], 0) / doors.length),
+    away = Math.hypot(x - middle[0], z - middle[1]),
+    open = outputs[2] || away < (2 in outputs ? 1.4 : 3.2);
+  for (const door of doors) {
+    const goal = open ? door.slideTo : 0,
+      most = state.reduced ? Infinity : seconds * 2.6,
+      step = Math.max(-most, Math.min(most, goal - door.slid)),
+      turn = door.rotation?.[1] || 0;
+    door.slid += step;
+    door.pos[0] += Math.cos(turn) * step;
+    door.pos[2] -= Math.sin(turn) * step;
+  }
+}
+
 export function updateCommunityWorld(model, state, seconds) {
   const c = model.community;
   if (!c) return;
   const { sim, origin } = c;
   updateCivicBuildings([...c.civic, ...c.recreation], state);
-  updateOpenBlocks(c.openBlocks || [], sim.time, state.reduced);
-  updateRecreationPeople(c.recreationPeople || [], sim.time, state.reduced);
-  for (const item of c.recreation) updateFountain(item.fountain, sim.time, state.reduced);
-  updateBusStops(c.busStops || [], sim, sim.time, state.reduced);
+  // (The simulation goes in steps; what is only shown moves with every frame.)
+  const now = sim.time + sim.accumulator;
+  updateOpenBlocks(c.openBlocks || [], now, state.reduced);
+  updateRecreationPeople(c.recreationPeople || [], now, state.reduced);
+  for (const item of c.recreation) updateFountain(item.fountain, now, state.reduced);
+  updateBusStops(c.busStops || [], sim, now, state.reduced);
   updateWorldSky(c.sky, state.env, state.paused ? 0 : seconds, state.reduced);
   sim.rain = state.env.rain || 0;
   sim.temperature = state.communityMission
@@ -1046,7 +1090,7 @@ export function updateCommunityWorld(model, state, seconds) {
     m.tape.pos[0] = m.mesh.pos[0];
     m.label.pos[0] = m.mesh.pos[0] + 0.4;
   }
-  for (const door of c.doors) door.opacity = sim.outputs[2] ? 0.18 : 1;
+  slideDoors(c.doors, sim.outputs, state, seconds);
   for (const b of c.barriers) b.rotation[0] = sim.outputs[6] ? Math.PI / 2 : 0;
   for (const warning of c.warnings) {
     warning.emission = sim.outputs[4] ? 1 : 0;

@@ -93,14 +93,20 @@ export function addLandmarkCourt(model, city) {
     solid(x, z, 4.2, 4.2);
     return {
       at: [X + x, Y, z],
-      jet: cylinder(x, Y + 2, z, 0.08, 0.01, '#90e1df', { opacity: 0, surface: 'water' }),
+      jet: cylinder(x, Y + 2, z, 0.08, 0.01, '#90e1df', {
+        opacity: 0,
+        surface: 'water',
+        fountainJet: { bowl: 0.76, below: 0.92 },
+      }),
       drops: Array.from({ length: DROPS }, () =>
-        box(x, Y + 1.6, z, 0.1, 0.22, 0.1, '#d4f1f2', {
-          surface: 'water',
-          rounded: false,
-          opacity: 0,
-          fountainSpray: true,
-        }),
+        Object.assign(
+          box(x, Y + 1.6, z, 0.09, 0.2, 0.09, '#d4f1f2', {
+            surface: 'water',
+            opacity: 0,
+            fountainSpray: true,
+          }),
+          { shape: 'sphere' },
+        ),
       ),
     };
   });
@@ -226,7 +232,8 @@ function buildStandIn(model, { form, wall, roof, trim }, X, mine) {
       stone,
     );
   // The bridge.
-  box(0, -0.12, -98, 9, 0.2, 28, '#d3c8ae', stone);
+  // From the pavement at the end of the street to the bridge.
+  box(0, -0.12, -96.6, 9, 0.2, 30.8, '#d3c8ae', stone);
   const deck = { ...stone, rotation: [SLOPE, 0, 0] },
     middle = RIM - CHASM / 2;
   box(0, RISE / 2 - 0.28, middle, 10, 0.5, SPAN, '#cbbfa4', deck);

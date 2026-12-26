@@ -29,8 +29,9 @@ const GAP = 0.9,
   READY = CLIPS.Bow.duration,
   THROW = READY + 1.2,
   RISE = THROW + CLIPS.TakedownVictim.duration,
-  RESET = RISE + CLIPS.GettingUp.duration,
-  ROUND = RESET + 2.6;
+  RESET = RISE + CLIPS.GettingUp.duration;
+// How long a round lasts, in seconds.
+export const ROUND = RESET + 2.6;
 const smooth = (a, b, s) => {
   const k = Math.max(0, Math.min(1, (s - a) / (b - a)));
   return k * k * (3 - 2 * k);
@@ -75,7 +76,11 @@ function partner(spot, facing, attacking, c) {
   if (attacking) {
     const end = CLIPS.TakedownAttacker.end;
     if (c < RESET)
-      return { at: local(end), angle, clips: play('FightingIdle', (c - RISE) % 3.3, c - RISE) };
+      return {
+        at: local(end),
+        angle,
+        clips: play('FightingIdle', (c - RISE) % CLIPS.FightingIdle.duration, c - RISE),
+      };
     // Steps back to the spot, walking backwards.
     const k = smooth(RESET, RESET + 1.6, c),
       back = Math.hypot(...end) * (1 - k);

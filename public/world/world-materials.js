@@ -49,6 +49,7 @@ export function surfaceForMesh(m) {
       m.terrainFeature === 'mountain' ||
       m.terrainFeature === 'shore-rock' ||
       m.terrainFeature === 'river-bank' ||
+      m.terrainFeature === 'lake-bank' ||
       m.terrainFeature === 'foothill'
     )
       kind = SURFACE.terrain;
@@ -74,7 +75,8 @@ export function surfaceForMesh(m) {
 }
 
 export function prepareWorldMaterials(model) {
-  for (const m of model.roofs || []) if (m.size[1] < 0.3 && !m.cutawayFacade) m.surface = 'roof';
+  for (const m of model.roofs || [])
+    if (m.size[1] < 0.3 && !m.cutawayFacade && !m.flatRoof) m.surface = 'roof';
   for (const m of model.windows || []) m.surface = 'glass';
   if (model.dynamic?.tankWater) model.dynamic.tankWater.surface = 'water';
   for (const vehicle of model.community?.vehicles || []) vehicle.glass.surface = 'glass';

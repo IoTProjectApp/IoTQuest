@@ -10,9 +10,10 @@ import { updateSky } from './world/sky.js';
 import { Runtime } from './sim/runtime.js';
 import { validate } from './quests/missions.js';
 import { programReading } from './sim/signals.js';
-import { CLIPS, walkTime } from './people/character-clips.js';
 import { settingsFor, dressed } from './people/character-settings.js';
-import { knownModel } from './people/character-models.js';
+import { knownModel, legsOf } from './people/character-models.js';
+import { Gait } from './people/gait.js';
+import { standing } from './people/liveliness.js';
 import { wornBy } from './people/townsfolk.js';
 import { technicianLook } from './people/character-outfits.js';
 import { TechnicianBody } from './world/technician-body.js';
@@ -193,7 +194,7 @@ function play() {
   }
 
   // The technician: where they are, which way they face, and how far they have walked.
-  const player = { pos: [0, 0, 0], heading: 0, going: 0, walked: 0, pace: 0, stood: 0 },
+  const player = { pos: [0, 0, 0], heading: 0, going: 0, stood: 0 },
     // Their weight and speed (world/technician-body.js), except with reduced motion.
     body = new TechnicianBody(),
     still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -227,8 +228,7 @@ function play() {
       { hit, landed } = body.events();
     standIn[0].pos = [x, y + 0.75, z];
     standIn[1].pos = [x, y + 1.55, z];
-    const loop = (name) => ({ name, time: (t * set.rate) % CLIPS[name].duration });
-    const walk = 'Jogging';
+    const { clips, pace, reach, planted } = player.step || { clips: [], pace: 0, reach: 1 };
     return {
       key: 'player',
       model: technicianModel,
@@ -241,19 +241,17 @@ function play() {
       appearance: { ...wears.appearance, ...set.appearance },
       physical: true,
       airborne: body.airborne,
-      reach: 1 + 0.35 * Math.max(0, Math.min(1, (body.speed - 1.9) / 2.3)),
+      reach,
+      planted,
       holds: body.speed < 2.2 && !body.airborne,
       reads: player.stood > 1.2,
       ...(hit && { knock: [-hit.x * 0.75, -hit.z * 0.75] }),
       ...(landed > 0.8 && { landed }),
       angle: Math.atan2(Math.cos(player.heading), Math.sin(player.heading)),
-      clips:
-        player.pace > 0.05
-          ? [
-              { name: walk, time: walkTime(walk, player.walked), weight: player.pace },
-              { ...loop('Idle'), weight: 1 - player.pace },
-            ]
-          : [{ ...loop('Idle'), weight: 1 }],
+      clips: [
+        ...clips.map((c) => ({ ...c, weight: c.weight * pace })),
+        { ...standing('player', t * set.rate, 'laden'), weight: 1 - pace },
+      ].filter((c) => c.weight > 0.001),
       standIn,
     };
   }
@@ -362,8 +360,12 @@ function play() {
     player.heading +=
       Math.atan2(Math.sin(off), Math.cos(off)) * (still.matches ? 1 : 1 - Math.exp(-dt * 13));
     // Longer strides the faster they go, as `reach` has it.
-    player.walked += moved / (1 + 0.35 * Math.max(0, Math.min(1, (body.speed - 1.9) / 2.3)));
-    player.pace += (Math.min(1, moved / dt) - player.pace) * Math.min(1, dt * 8);
+    // Walking, then jogging, as fast as they go (people/gait.js).
+    player.step = (player.gait ??= new Gait()).update(moved, dt, {
+      walk: 'Walking',
+      run: 'Jogging',
+      legs: legsOf(technicianModel) * 1.15,
+    });
     player.stood = body.speed > 0.1 ? 0 : player.stood + dt;
     if (moved > 1e-5) updateHint();
   }

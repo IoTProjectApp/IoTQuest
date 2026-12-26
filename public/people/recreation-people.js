@@ -4,6 +4,7 @@ import {
   gaitPose,
   standPose,
   sitPose,
+  runTo,
   handOf,
   SKIN,
 } from '../world/figures.js';
@@ -217,24 +218,17 @@ function updateBasketball(g, t, reduced) {
   g.holder = holder;
   for (const p of g.players) {
     const [tx, tz] = targets.get(p);
-    const dx = tx - p.px,
-      dz = tz - p.pz,
-      dist = Math.hypot(dx, dz),
-      step = Math.min(dist, 5 * dt);
-    if (dist > 0.01) {
-      p.px += (dx / dist) * step;
-      p.pz += (dz / dist) * step;
-    }
-    const speed = dt > 0 ? step / dt : 0;
-    p.stride += step * 2.6;
-    const defending = p.team !== attack;
-    const want = defending
-      ? Math.atan2(offense[defense.indexOf(p)].pz - p.pz, offense[defense.indexOf(p)].px - p.px)
-      : p === passer && into >= 2 && into < 2.6
-        ? Math.atan2(shooter.pz - p.pz, shooter.px - p.px)
-        : Math.atan2(hoopZ - p.pz, -p.px);
-    const turn = Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing));
-    p.facing += turn * Math.min(1, dt * 7);
+    const defending = p.team !== attack,
+      man = defending && offense[defense.indexOf(p)];
+    const speed = runTo(p, tx, tz, dt, {
+      top: 4.6,
+      heading: defending
+        ? Math.atan2(man.pz - p.pz, man.px - p.px)
+        : p === passer && into >= 2 && into < 2.6
+          ? Math.atan2(shooter.pz - p.pz, shooter.px - p.px)
+          : Math.atan2(hoopZ - p.pz, -p.px),
+    });
+    p.stride += speed * dt * 2.6;
     let pose = speed > 0.3 ? gaitPose(p.stride, Math.min(1, speed / 5)) : standPose();
     let base = 0.23;
     if (defending) {

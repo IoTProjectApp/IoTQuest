@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import * as THREE from '../public/vendor/three.module.min.js';
 import {
   BUILT_IN_MODELS,
+  HIPS_HEIGHT,
   IMPORTED_MODELS,
   importedModels,
   validModel,
@@ -19,7 +20,6 @@ import {
   modelNameProblem,
   modelNameFromFile,
   modelEntry,
-  HIPS_HEIGHT,
 } from '../editor/workspaces/character-editor/model-import.js';
 
 // A small humanoid rig: [bone, parent, [x, y, z] in metres when standing, facing +z].

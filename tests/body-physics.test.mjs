@@ -418,6 +418,10 @@ test('each way on the keys goes the same way as it always has, in mirrored citie
     const { world } = play(id);
     mirrored += world.model.mirrored ? 1 : 0;
     world.model.colliders.length = 0;
+    // Open ground in every direction.
+    Object.defineProperty(world, 'ground', {
+      value: { height: () => 0, blocked: () => false, inside: () => true },
+    });
     for (const overview of [false, true])
       for (const yaw of [0.32, 2.1, -1.4])
         for (const way of ['up', 'down', 'left', 'right']) {

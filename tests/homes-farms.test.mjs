@@ -158,18 +158,18 @@ test('mirrored homes draw flipped and keep movement matching the screen', async 
   const start = { x: 48, y: 77 },
     model = createRegionalModel(mirrored.id),
     { World3D } = await import('../public/world/world3d.js');
-  const left = World3D.prototype.move.call({ model, yaw: 0 }, start, 'left', 3),
+  const engine = (more) =>
+      Object.assign(Object.create(World3D.prototype), { model, yaw: 0, ...more }),
+    left = engine().move(start, 'left', 3),
     unmirroredLeft = resolveMove(start, 'left', 3, 0, model.colliders);
   assert.ok(toWorld(left)[0] > toWorld(start)[0]);
   assert.ok(toWorld(unmirroredLeft)[0] < toWorld(start)[0]);
-  const indoor = {
-    model,
-    communityView: false,
-    yaw: 0,
-    nativeAreaBounds: () => ({ minX: -20, maxX: 20, minZ: -20, maxZ: 20 }),
-  };
-  const indoorLeft = World3D.prototype.move.call(indoor, start, 'left', 3),
-    indoorRight = World3D.prototype.move.call(indoor, start, 'right', 3);
+  const indoor = engine({
+      communityView: false,
+      nativeAreaBounds: () => ({ minX: -20, maxX: 20, minZ: -20, maxZ: 20 }),
+    }),
+    indoorLeft = indoor.move(start, 'left', 3),
+    indoorRight = indoor.move(start, 'right', 3);
   assert.ok(
     toWorld(indoorLeft)[0] > toWorld(start)[0],
     'left stays left on screen in mirrored rooms',

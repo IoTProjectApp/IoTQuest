@@ -150,3 +150,35 @@ export function handOf(person, i) {
     lower.pos[2] + df * Math.sin(angle),
   ];
 }
+
+// Someone running to a spot ({ px, pz, facing }), as people do: they lean into it, gather speed
+// over a few steps, curve round rather than turning on the spot, and slow down to arrive. top: as
+// fast as they go, in metres a second. Returns how fast they are going; `heading` is where to face
+// when they are not going anywhere in a hurry.
+const PUSH = 5.5,
+  BRAKE = 7;
+export function runTo(p, x, z, dt, { top = 5, heading = p.facing } = {}) {
+  const dx = x - p.px,
+    dz = z - p.pz,
+    far = Math.hypot(dx, dz);
+  p.vx ??= 0;
+  p.vz ??= 0;
+  if (dt > 0) {
+    // As fast as still lets them stop there; close enough is there.
+    const want = far < 0.12 ? 0 : Math.min(top, Math.sqrt(2 * BRAKE * 0.45 * (far - 0.1)) + 0.1),
+      ax = (far ? (dx / far) * want : 0) - p.vx,
+      az = (far ? (dz / far) * want : 0) - p.vz,
+      need = Math.hypot(ax, az),
+      most = (want < Math.hypot(p.vx, p.vz) ? BRAKE : PUSH) * dt,
+      k = need > most ? most / need : 1;
+    p.vx += ax * k;
+    p.vz += az * k;
+    p.px += p.vx * dt;
+    p.pz += p.vz * dt;
+  }
+  const speed = Math.hypot(p.vx, p.vz),
+    to = speed > 0.7 ? Math.atan2(p.vz, p.vx) : heading,
+    turn = Math.atan2(Math.sin(to - p.facing), Math.cos(to - p.facing));
+  p.facing += turn * (1 - Math.exp(-dt * 9));
+  return speed;
+}

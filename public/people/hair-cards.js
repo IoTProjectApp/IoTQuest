@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-// Hair, beards and eyelashes are flat cards painted with strands. The models' textures are JPEGs,
+// Hair, beards, brows and eyelashes are flat cards painted with strands. The game's own people
+// have pictures of them that say which parts are clear (layHair). A model imported from elsewhere
+// may not (openHair): its textures are often JPEGs,
 // which cannot say which parts are clear: between the strands they are simply black, so the cards
 // would be drawn as solid pieces (heavy black lashes, hair in chunks). This finds the clear parts
 // again when a model loads: the black ones, with whatever is bright enough to be a strand kept.
@@ -70,6 +72,25 @@ function clearCards(map) {
   }
   done.set(map, made);
   return made;
+}
+// Hair whose pictures have their own clear parts: strands fade out at their ends, and still hide
+// what is behind them where they are solid.
+export function layHair(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh || !HAIRY.test(o.name)) return;
+    const fine = /lash|brow/i.test(o.name);
+    for (const m of [].concat(o.material)) {
+      m.transparent = true;
+      m.depthWrite = !fine;
+      m.alphaTest = fine ? 0.05 : 0.12;
+      // Both sides in one go: a card's back is as good as its front.
+      m.side = THREE.DoubleSide;
+      m.forceSinglePass = true;
+      if (m.map) m.map.anisotropy = 4;
+    }
+    // Over the face, whichever is drawn first.
+    o.renderOrder = fine ? 1 : 2;
+  });
 }
 // Gives a loaded model's hair and lashes their clear parts back.
 export function openHair(scene) {

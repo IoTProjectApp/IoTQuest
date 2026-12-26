@@ -77,7 +77,7 @@ export function headCorrection(appearance) {
   const b = clamp(appearance?.build ?? 0, BUILD);
   return b ? [1 / (1 + BUILD_WIDTH * b), 1, 1 / (1 + BUILD_DEPTH * b)] : null;
 }
-// Taller people take longer strides: the distance walked divided by this keeps feet on the ground.
+// How much longer a taller person's legs, and so their strides, are.
 export const strideScale = (appearance) => clamp(appearance?.height ?? 1, HEIGHT);
 
 const COLOUR = /^#[0-9a-f]{6}$/i;

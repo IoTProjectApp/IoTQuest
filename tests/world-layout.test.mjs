@@ -77,7 +77,8 @@ test('an edit whose name now belongs to a different object is left out with a wa
 
 test('every destination tags its furniture, garden and town as edit groups', () => {
   for (const { id } of [{ id: 'legacy' }, ...locations]) {
-    const groups = editGroups(build(id));
+    const model = build(id),
+      groups = editGroups(model);
     // (Some styles clear the house's rooms for a court or a compound, furniture and all.)
     for (const expected of [
       'garden/tank',
@@ -90,12 +91,13 @@ test('every destination tags its furniture, garden and town as edit groups', () 
     for (const [groupId, group] of groups)
       if (groupId.startsWith('house/'))
         assert.ok(group.parts.length < 120, `${id} ${groupId} is a fitting, not the house`);
-    // The house's furniture stays inside the house.
+    // The house's furniture stays inside the house (courtyard homes have a side wing).
+    const right = model.annex ? model.annex.x1 : 1.8;
     for (const [groupId, group] of groups)
       if (groupId.startsWith('furniture/'))
         for (const part of group.parts)
           assert.ok(
-            part.pos[0] > -13.5 && part.pos[0] < 1.8 && part.pos[2] > -11.5 && part.pos[2] < -0.5,
+            part.pos[0] > -13.5 && part.pos[0] < right && part.pos[2] > -11.5 && part.pos[2] < -0.5,
             `${id} ${groupId}`,
           );
   }

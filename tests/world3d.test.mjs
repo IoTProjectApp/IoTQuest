@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorldModel } from '../public/world/world-model.js';
 import { World3D, frustumTest, isSoftwareRenderer } from '../public/world/world3d.js';
+import { drawsInSoftware } from '../public/world/world-renderer-webgl.js';
 import { locations } from '../public/game/locations.js';
 import {
   multiply,
@@ -254,6 +255,37 @@ test('reset camera retains the selected room and restores its close-up framing',
   assert.equal(world.overview, true);
   assert.equal(world.distance, 280);
 });
+test('arriving somewhere starts close beside the technician, and leaving restores the usual view', () => {
+  const { world, state } = renderer();
+  const overview = { yaw: world.yaw, pitch: world.pitch };
+  world.arrive(state.player);
+  world.render(0, 0.016);
+  const [x, , z] = toWorld(state.player);
+  assert.equal(world.follow, true);
+  assert.equal(world.communityView, false);
+  assert.ok(world.currentDistance < 12, 'close enough to see people');
+  assert.ok(world.project([x, 1, z]).visible, 'the technician is in view');
+  // The zoom buttons move nearer and further without leaving them.
+  assert.equal(world.zoomFollowing(true), true);
+  assert.ok(world.distance < 9 && world.follow);
+  for (let i = 0; i < 20 && world.zoomFollowing(false); i++);
+  assert.ok(world.distance >= 40 && world.distance <= 55, 'then the whole town comes next');
+  // A room opened from there, and the overview, are seen from the usual side.
+  world.setView('detail', ['Kitchen', 35, 31], 1.9);
+  assert.equal(world.follow, false);
+  assert.equal(world.yaw, overview.yaw);
+  assert.equal(world.pitch, overview.pitch);
+  assert.equal(world.zoomFollowing(true), false);
+  // A turn made after that is the player's own, and stays.
+  world.yaw = 1.5;
+  world.setView('world', null);
+  assert.equal(world.yaw, 1.5);
+  assert.equal(world.distance, 280);
+  // Mirrored homes are seen from the mirrored side.
+  world.setRegion('kyoto');
+  world.arrive(state.player);
+  assert.ok(world.model.mirrored && world.yaw > 0);
+});
 test('Sky view uses an eye-height camera and can centre the actual moon in mirrored homes', () => {
   const { world, state } = renderer();
   Object.assign(state, {
@@ -284,8 +316,10 @@ test('Sky view looks through a visible roof instead of at its underside', () => 
   const { world, state } = renderer();
   state.roofsVisible = true;
   world.render(1, 0.016);
-  assert.ok(world.model.roofs.length > 0);
-  assert.ok(world.model.roofs.every((r) => r.opacity === 1));
+  // (The house front goes with the roofs; its window glass is see-through even when shut.)
+  const roofs = world.model.roofs.filter((r) => !r.facadePane);
+  assert.ok(roofs.length > 0);
+  assert.ok(roofs.every((r) => r.opacity === 1));
   world.setView('sky');
   world.render(2, 0.016);
   assert.ok(world.model.roofs.every((r) => r.opacity < 0.2));
@@ -295,7 +329,7 @@ test('Sky view looks through a visible roof instead of at its underside', () => 
   );
   world.setView('world');
   world.render(3, 0.016);
-  assert.ok(world.model.roofs.every((r) => r.opacity === 1));
+  assert.ok(roofs.every((r) => r.opacity === 1));
 });
 test('Landscape view widens the camera and scenery holds still when the game is paused', () => {
   const { world, state } = renderer();
@@ -1357,6 +1391,17 @@ test('software WebGL renders one pixel per CSS pixel; hardware keeps the sharper
   assert.equal(isSoftwareRenderer(gl('Google SwiftShader', false)), true, 'From RENDERER');
   assert.equal(isSoftwareRenderer(gl('ANGLE (Apple, ANGLE Metal Renderer: Apple M2)')), false);
   assert.equal(isSoftwareRenderer({}), false);
+  // Asked once of a canvas of its own, which gives its context back.
+  let asked = 0,
+    freed = 0;
+  const probe = (made) => ({ getContext: () => (asked++, made) });
+  assert.equal(drawsInSoftware(probe(null)), false, 'no WebGL to ask');
+  const software = gl('Google SwiftShader', false);
+  software.getExtension = (name) =>
+    name === 'WEBGL_lose_context' ? { loseContext: () => freed++ } : null;
+  assert.equal(drawsInSoftware(probe(software)), true);
+  assert.equal(drawsInSoftware(probe(software)), true);
+  assert.deepEqual([asked, freed], [2, 1]);
   const oldRAF = globalThis.requestAnimationFrame,
     oldDpr = globalThis.devicePixelRatio;
   globalThis.requestAnimationFrame = () => 1;

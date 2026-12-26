@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { recolour, LUMA, linear, eachVertex } from './three-outfits.js';
-import { TONE_ON_SKIN } from './three-appearance.js';
+import { TONE_ON_SKIN, skinMaterial } from './three-appearance.js';
 import { baseOf, changes, isTrim, pieceName, plan, regionsOf } from './character-wardrobe.js';
 
 // Changes a rigged character's own clothes (character-wardrobe.js), in its rest pose, before it
@@ -119,13 +119,12 @@ export class Wardrobe {
           for (const geometry of [fabric, bare])
             if (geometry) beneath[region].push({ geometry, world: piece.matrixWorld });
         // Skin painted as the body's own skin on that limb, lit as the body is: the body's material,
-        // read at one point of clear skin (or the appearance's tone, or the body's colour).
+        // read at one point of clear skin and toned as it is (or, without one, in that plain colour).
         // From the skin showing past the clothes on these limbs, else the neck's.
         const neck = this.once('neck|' + file, () => neckSkin(skins)),
           from = skinFrom?.uvs.length >= 30 ? skinFrom : neck,
           source = from && meshes.find((m) => m.name === from.piece),
           texel =
-            !skin &&
             source &&
             this.once(`texel|${file}|${piece.name}|${kind}`, () => clearSkin(source, from.uvs));
         if (bare && texel) {
@@ -146,8 +145,10 @@ export class Wardrobe {
           this.skinned(
             piece,
             bare,
-            this.once(`painted|${source.material.uuid}`, () => {
-              const material = source.material.clone();
+            this.once(`painted|${source.material.uuid}|${skin || ''}`, () => {
+              const material = skin
+                ? skinMaterial(source, { tone: skin })
+                : source.material.clone();
               material.normalMap = null;
               material.side = THREE.DoubleSide;
               return material;
@@ -292,7 +293,7 @@ export function measureJoints(root) {
   return { Left: side('Left'), Right: side('Right'), centreX: neck?.x ?? hips?.x ?? 0, hips };
 }
 
-// The side of the body a point is on: Mixamo's characters face +z, so their left is +x.
+// The side of the body a point is on: characters face +z, so their left is +x.
 const sideOf = (p, joints) => (p.x >= joints.centreX ? joints.Left : joints.Right);
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -1343,6 +1344,9 @@ export function borrowGeometry(piece, { donor, lent, root, own, bodies }) {
 // or null.
 const pixels = new WeakMap();
 function clearSkin(piece, uvs, { loose = false } = {}) {
+  // The game's own people have such a place marked on them.
+  const marked = piece.material?.userData.skin;
+  if (marked && !loose) return [marked[0], marked[1]];
   const image = piece.material?.map?.image;
   if (typeof document === 'undefined' || !image || uvs.length < (loose ? 1 : 10)) return null;
   const size = 256;

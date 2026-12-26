@@ -201,8 +201,8 @@ export function furnishCommunity(model, { sim, origin, areas, objects }) {
       if (begin(b.type + ':bed', area, b.x - 3.6, b.z + 1.1, 1.6, 2.15)) {
         round(b.x - 3.6, 0.48, b.z + 1.1, 1.6, 0.35, 2.15, 'timber');
         round(b.x - 3.6, 0.76, b.z + 1.1, 1.55, 0.23, 2.07, 'fabric', '#f0ece1');
-        round(b.x - 3.6, 0.91, b.z + 1.43, 1.57, 0.1, 1.42, 'fabric', '#8a9aa2');
-        round(b.x - 3.6, 0.91, b.z + 0.34, 1.1, 0.16, 0.4, 'fabric', '#e9e5d6');
+        round(b.x - 3.6, 0.91, b.z + 1.43, 1.57, 0.1, 1.42, 'fabric', '#8a9aa2', { soft: 'cover' });
+        round(b.x - 3.6, 0.91, b.z + 0.34, 1.1, 0.16, 0.4, 'fabric', '#e9e5d6', { soft: 'pillow' });
       }
       if (begin(b.type + ':kitchen', area, b.x + 0.8, b.z - 3.25, 4, 0.85)) {
         box(b.x + 0.8, 0.64, b.z - 3.25, 4, 0.88, 0.85, 'timber', '#baa486');

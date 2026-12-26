@@ -169,7 +169,8 @@ export function addLandscape(model, location = { id: 'legacy', climate: 'tempera
   // Lake and softly irregular shoreline beside the river. No water sits in a quest area.
   const lakeX = riverX - 2,
     lakeZ = 16;
-  mesh('cylinder', [lakeX, -0.02, lakeZ], [22, 0.2, 17], colours.rock, {
+  // (Its top lies below the water's, as the river's banks do.)
+  mesh('cylinder', [lakeX, -0.08, lakeZ], [22, 0.2, 17], colours.rock, {
     terrainFeature: 'lake-bank',
     editGroup: 'landscape/lake',
   });
@@ -201,10 +202,16 @@ export function addLandscape(model, location = { id: 'legacy', climate: 'tempera
     );
   }
   // Forest edges remain beyond even the widest farm paddocks and Melbourne lots.
+  const inWater = (x, z) =>
+    ((x - lakeX) / 11.5) ** 2 + ((z - lakeZ) / 9) ** 2 < 1 ||
+    curve.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 3.6);
   for (let i = 0; i < 18; i++) {
-    const x = (i % 2 ? 1 : -1) * (42 + rand() * 12),
+    const side = i % 2 ? 1 : -1,
       z = -29 + rand() * 58,
       h = 2.5 + rand() * 2;
+    let x = side * (42 + rand() * 12);
+    // On dry land: outwards, away from the town, past the river or the lake.
+    while (inWater(x, z)) x += side * 0.5;
     buildTree(model, x, z, h / 3.3, {
       style: alpine ? 'conifer' : location.iso === 'AUS' ? 'eucalypt' : 'broadleaf',
       detailed: false,

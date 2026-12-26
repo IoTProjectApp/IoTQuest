@@ -7,7 +7,14 @@ import { PIECES, doorPlaces, pieceTemplate } from '../public/world-builder/game-
 import pieceSizes from '../public/world-builder/piece-sizes.js';
 import landmarkSizes from '../public/world-builder/landmark-sizes.js';
 import { WorldLife, agentOf } from '../public/world-builder/living.js';
-import { createTerrain } from '../public/world-builder/terrain.js';
+import {
+  createTerrain,
+  landHeightAt,
+  terrainHeightAt,
+  terrainSurface,
+} from '../public/world-builder/terrain.js';
+import { standingHeight } from '../public/world-builder/roads.js';
+import { insideShore, waterLevel } from '../public/world-builder/waters.js';
 import {
   buildWorldScene,
   defaultEnvironment,
@@ -191,6 +198,73 @@ test('People, animals, vehicles and landmarks are the game’s own, and those th
     life.update(model, { playing: true, clock: 1 + t, dt: 0.1, floor: () => 0 });
   assert.ok(Math.hypot(cow.x - from[0], cow.z - from[1]) > 0.3, 'it walks');
   assert.ok(Math.hypot(cow.x - 10, cow.z) < 9, 'but not away');
+});
+
+const water = (kind, more = {}) => ({
+  id: 'water-1',
+  kind,
+  x: 0,
+  z: 0,
+  width: 24,
+  depth: 16,
+  level: 0.15,
+  ...more,
+});
+test('Ponds, lakes and rivers lie in the land: a bed under them, a bank round them, land beyond', () => {
+  for (const w of [water('pond'), water('lake', { turn: 0.6 }), water('river', { depth: 60 })]) {
+    const terrain = { ...createTerrain('flat', 1), waters: [w] },
+      land = (x, z) => landHeightAt(terrain, x, z),
+      level = waterLevel(w, land);
+    let wet = 0;
+    for (let x = -40; x <= 40; x += 0.9)
+      for (let z = -40; z <= 40; z += 0.9) {
+        const d = insideShore(w, x, z),
+          y = terrainHeightAt(terrain, x, z);
+        if (d > 0.05) {
+          wet++;
+          assert.ok(y < level, `${w.kind}: under water inside its shore`);
+        } else if (d !== null && d < -0.05 && d > -0.9) assert.ok(y > level, `${w.kind}: a bank`);
+        else if (d === null || d < -4) assert.equal(y, land(x, z), `${w.kind}: untouched land`);
+      }
+    assert.ok(wet > 60, w.kind);
+    const parts = buildWorldScene(world([], { terrain })).objects.filter((m) => m.waterId === w.id);
+    assert.equal(parts.filter((m) => m.surface === 'water').length, 1);
+    assert.ok(parts.some((m) => m.terrainFeature === 'shore-rock'));
+    assert.ok(terrainSurface(terrain).positions.every(Number.isFinite));
+  }
+});
+
+test('Roads follow the land, cross water on a causeway, and a bridge carries whoever is on it', () => {
+  const terrain = createTerrain('forest', 7),
+    line = (z) => [
+      { x: -50, z },
+      { x: 50, z },
+    ],
+    w = world([], { terrain, roads: [{ id: 'r', kind: 'road', width: 7, points: line(-20) }] });
+  const pieces = buildWorldScene(w).objects.filter((m) => m.wbRoadId === 'r');
+  assert.ok(
+    pieces.some((m) => m.surface === 'asphalt') && pieces.some((m) => m.surface === 'stone'),
+  );
+  for (let x = -49; x < 49; x += 0.7)
+    for (const z of [-23, -20, -17])
+      assert.ok(standingHeight(w, x, z) > terrainHeightAt(terrain, x, z), 'no grass through it');
+
+  const river = { ...createTerrain('flat', 1), waters: [water('river', { width: 12, depth: 60 })] },
+    level = waterLevel(river.waters[0], (x, z) => landHeightAt(river, x, z)),
+    over = (kind) =>
+      world([], { terrain: river, roads: [{ id: 'r', kind, width: 5, points: line(0) }] });
+  assert.ok(standingHeight(over('road'), 0, 0) > level + 0.1);
+  const bridged = over('bridge');
+  assert.ok(standingHeight(bridged, 0, 0) > level + 0.5, 'clear of the water');
+  assert.ok(standingHeight(bridged, 0, 6) < level, 'the river goes on beside it');
+  assert.ok(near(standingHeight(bridged, -50, 0), terrainHeightAt(river, -50, 0), 0.1), 'its foot');
+  let last = standingHeight(bridged, -50, 0);
+  for (let x = -50; x <= 50; x += 0.25) {
+    const y = standingHeight(bridged, x, 0);
+    assert.ok(Math.abs(y - last) < 0.1, 'no step on the way over');
+    last = y;
+  }
+  assert.ok(buildWorldScene(bridged).colliders.length > 100, 'its railings hold people back');
 });
 
 test('Whoever plays a world starts looking at what is in it', () => {

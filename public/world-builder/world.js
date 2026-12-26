@@ -7,14 +7,16 @@ import { baseEnv, ADC_SIGNALS } from '../sim/signals.js';
 import { prepareWorldMaterials } from '../world/world-materials.js';
 import { addSky } from '../world/sky.js';
 import { createTerrain, terrainHeightAt, buildTerrainMeshes } from './terrain.js';
-import {
-  getAssetSpec,
-  getComponentSpec,
-  buildAssetInstance,
-  buildRoadMeshes,
-  sampleRoadPoints,
-} from './assets.js';
+import { getAssetSpec, getComponentSpec, buildAssetInstance } from './assets.js';
 import { doorPlaces } from './game-pieces.js';
+import {
+  buildRoadMeshes,
+  lengthOf,
+  nearestOn,
+  placeOn,
+  sampleRoadPoints,
+  standingHeight,
+} from './roads.js';
 import { agentOf } from './living.js';
 
 export const DEFAULT_LAYERS = [
@@ -405,41 +407,6 @@ export const worldAgents = (w) =>
         ]
       : [];
   });
-// The nearest place on a line to (x, z): how far along the line it is, and how far off it.
-function nearestOn(pts, x, z) {
-  let along = 0,
-    best = { off: Infinity, along: 0 };
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1],
-      dx = pts[i].x - a.x,
-      dz = pts[i].z - a.z,
-      long = Math.hypot(dx, dz) || 1e-6,
-      t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / long ** 2)),
-      off = Math.hypot(a.x + dx * t - x, a.z + dz * t - z);
-    if (off < best.off) best = { off, along: along + long * t };
-    along += long;
-  }
-  return best;
-}
-function placeOn(pts, along) {
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1],
-      b = pts[i],
-      long = Math.hypot(b.x - a.x, b.z - a.z);
-    if (along <= long || i === pts.length - 1) {
-      const t = Math.min(1, along / (long || 1));
-      return {
-        x: a.x + (b.x - a.x) * t,
-        z: a.z + (b.z - a.z) * t,
-        dx: (b.x - a.x) / (long || 1),
-        dz: (b.z - a.z) / (long || 1),
-      };
-    }
-    along -= long;
-  }
-}
-const lengthOf = (pts) =>
-  pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - pts[i].x, p.z - pts[i].z), 0);
 // How far from a path someone may be put and still take it; others walk about where they are.
 const PATH_REACH = 12;
 function wayOf(agent, roads) {
@@ -477,7 +444,7 @@ function moveAgent(agent, w, dt) {
     lane = agent.by === 'vehicle' && width >= 6 ? width / 4 : 0,
     x = at.x + at.dz * side * lane,
     z = at.z - at.dx * side * lane;
-  agent.pos = [round(x, 2), round(terrainHeightAt(w.terrain, x, z), 2), round(z, 2)];
+  agent.pos = [round(x, 2), round(standingHeight(w, x, z), 3), round(z, 2)];
   agent.turn = round(Math.atan2(at.dx * side, at.dz * side), 3);
   agent.moved = true;
 }
@@ -661,7 +628,7 @@ export function buildWorldScene(
     sphere(x, y, z, r, color, extra = {}) {
       return this.mesh('sphere', [x, y, z], [r * 2, r * 2, r * 2], color, extra);
     },
-    floorHeight: (x, z) => terrainHeightAt(w.terrain, x, z),
+    floorHeight: (x, z) => standingHeight(w, x, z),
   };
   let changed = !last;
   const keep = (id, key, build) => {
@@ -688,7 +655,7 @@ export function buildWorldScene(
     keep('(ground)', ground, () => buildTerrainMeshes(model, w.terrain));
   if (isLayerVisible('infrastructure'))
     keep('(roads)', ground + JSON.stringify(w.roads || []), () =>
-      buildRoadMeshes(model, w.roads, w.terrain, terrainHeightAt),
+      buildRoadMeshes(model, w.roads, w.terrain),
     );
 
   const activeOutputs = playing ? outputs : {},
@@ -791,7 +758,7 @@ export function walkStep(w, colliders, [x, , z], dx, dz) {
     nz = z;
   if (!blockedAt(colliders, inside(x + dx), z)) nx = inside(x + dx);
   if (!blockedAt(colliders, nx, inside(z + dz))) nz = inside(z + dz);
-  return [nx, terrainHeightAt(w.terrain, nx, nz), nz];
+  return [nx, standingHeight(w, nx, nz), nz];
 }
 // Where a walker starts: the world's spawn, or the nearest free spot to it.
 export function startPosition(w, colliders) {
@@ -801,9 +768,9 @@ export function startPosition(w, colliders) {
       const x = sx + Math.cos((a / 12) * Math.PI * 2) * r,
         z = sz + Math.sin((a / 12) * Math.PI * 2) * r;
       if (Math.abs(x) <= WALK_LIMIT && Math.abs(z) <= WALK_LIMIT && !blockedAt(colliders, x, z))
-        return [x, terrainHeightAt(w.terrain, x, z), z];
+        return [x, standingHeight(w, x, z), z];
     }
-  return [sx, terrainHeightAt(w.terrain, sx, sz), sz];
+  return [sx, standingHeight(w, sx, sz), sz];
 }
 
 // Which way they look first: towards what stands in the world, its devices most of all. As a turn

@@ -132,6 +132,12 @@ export function createStarterWorld({
   };
 }
 
+// Stands everything on the ground again after the ground has changed.
+function settle(w) {
+  for (const obj of w.objects)
+    if (obj.alignTerrain !== false) obj.pos[1] = terrainHeightAt(w.terrain, obj.pos[0], obj.pos[2]);
+}
+
 export class WorldBuilderSession {
   constructor(storeData = null) {
     const data = storeData && typeof storeData === 'object' ? clone(storeData) : {};
@@ -342,11 +348,7 @@ export class WorldBuilderSession {
     this.commit(`Generate ${template} terrain`, (w) => {
       w.terrain = createTerrain(template, seed);
       // Re-align ground-aligned objects to the new terrain surface
-      for (const obj of w.objects) {
-        if (obj.alignTerrain !== false) {
-          obj.pos[1] = terrainHeightAt(w.terrain, obj.pos[0], obj.pos[2]);
-        }
-      }
+      settle(w);
     });
   }
 
@@ -356,11 +358,7 @@ export class WorldBuilderSession {
       `Sculpt terrain (${params.mode || 'raise'})`,
       (w) => {
         sculptTerrain(w.terrain, params);
-        for (const obj of w.objects) {
-          if (obj.alignTerrain !== false) {
-            obj.pos[1] = terrainHeightAt(w.terrain, obj.pos[0], obj.pos[2]);
-          }
-        }
+        settle(w);
       },
       { merge: params.stroke ? 'stroke:' + params.stroke : null },
     );
@@ -379,11 +377,7 @@ export class WorldBuilderSession {
   flattenArea(params) {
     return this.commit('Flatten building area', (w) => {
       flattenFootprint(w.terrain, params);
-      for (const obj of w.objects) {
-        if (obj.alignTerrain !== false) {
-          obj.pos[1] = terrainHeightAt(w.terrain, obj.pos[0], obj.pos[2]);
-        }
-      }
+      settle(w);
     });
   }
 
@@ -406,6 +400,7 @@ export class WorldBuilderSession {
         depth: round(depth, 2),
         level: round(level, 2),
       });
+      settle(w);
     });
     return id;
   }
@@ -413,6 +408,7 @@ export class WorldBuilderSession {
   removeWaterBody(id) {
     return this.commit('Remove water body', (w) => {
       w.terrain.waters = (w.terrain.waters || []).filter((wb) => wb.id !== id);
+      settle(w);
     });
   }
 

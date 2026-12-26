@@ -11,7 +11,9 @@ import { worldSunlight } from '../../../public/world/world-materials.js';
 import { updateSky } from '../../../public/world/sky.js';
 import { multiply, perspective, lookAt, screenRay } from '../../../public/world/world-math.js';
 import { partBounds } from '../../../public/world/world-layout.js';
+import { standingHeight } from '../../../public/world-builder/roads.js';
 import { terrainHeightAt } from '../../../public/world-builder/terrain.js';
+import { insideShore } from '../../../public/world-builder/waters.js';
 import { terrainGeometry, terrainMesh } from '../../../public/world-builder/terrain-mesh.js';
 import { blockedAt, nearestLamps } from '../../../public/world-builder/world.js';
 import { WorldLife } from '../../../public/world-builder/living.js';
@@ -135,10 +137,12 @@ export class WorldBuilderViewport {
     this.hoveredId = null;
 
     // 3D Grid and Axis indicators
-    this.gridHelper = new THREE.GridHelper(128, 64, 0xf2efe6, 0xf2efe6);
-    this.gridHelper.position.y = 0.02;
-    this.gridHelper.material.transparent = true;
-    this.gridHelper.material.opacity = 0.16;
+    // Lines every two metres, lying on the land but not on its waters (drapeGrid).
+    this.gridHelper = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xf2efe6, transparent: true, opacity: 0.16 }),
+    );
+    this.gridHelper.position.y = 0.03;
     this.renderer.scene.add(this.gridHelper);
 
     this.axesHelper = new THREE.AxesHelper(6);
@@ -268,7 +272,7 @@ export class WorldBuilderViewport {
   }
 
   setGridVisible(visible) {
-    this.gridHelper.visible = !!visible;
+    this.gridShown = !!visible;
   }
 
   setAxisVisible(visible) {
@@ -395,11 +399,42 @@ export class WorldBuilderViewport {
       t = w.terrain,
       visible = w.layers?.find((l) => l.id === 'terrain')?.visible !== false;
     this.terrainMesh.visible = visible;
-    const key = t ? `${t.size}|${t.extent}|${t.heights.join()}|${t.paints.join()}` : '';
+    const key = t
+      ? `${t.size}|${t.extent}|${t.heights.join()}|${t.paints.join()}|${JSON.stringify(t.waters || [])}`
+      : '';
     if (!t || key === this.terrainKey) return;
     this.terrainKey = key;
     this.terrainMesh.geometry.dispose();
     this.terrainMesh.geometry = terrainGeometry(t);
+    this.drapeGrid(t);
+  }
+
+  // The ground's vertices are a metre apart, row by row: every second row and column is a line.
+  drapeGrid(t) {
+    const ground = this.terrainMesh.geometry.attributes.position.array,
+      n = t.size * 4 + 1,
+      waters = t.waters || [],
+      wet = new Uint8Array(n * n),
+      lines = [];
+    if (waters.length || t.waterLevel > -1.5)
+      for (let k = 0; k < n * n; k++) {
+        const [x, y, z] = ground.subarray(k * 3, k * 3 + 3);
+        wet[k] = y < t.waterLevel || waters.some((w) => insideShore(w, x, z) > 0) ? 1 : 0;
+      }
+    const join = (a, b) => {
+      if (wet[a] || wet[b]) return;
+      for (const k of [a, b]) lines.push(ground[k * 3], ground[k * 3 + 1], ground[k * 3 + 2]);
+    };
+    for (let j = 0; j < n; j += 2)
+      for (let i = 0; i + 1 < n; i++) {
+        join(j * n + i, j * n + i + 1);
+        join(i * n + j, (i + 1) * n + j);
+      }
+    this.gridHelper.geometry.dispose();
+    this.gridHelper.geometry = new THREE.BufferGeometry().setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(lines, 3),
+    );
   }
 
   // Loads and syncs any imported GLB/GLTF 3D models in the scene
@@ -883,6 +918,8 @@ export class WorldBuilderViewport {
 
     // The same faint lines by day and by night.
     this.gridHelper.material.opacity = 0.03 + 0.13 * daylight;
+    // It is for building: not there while the world runs.
+    this.gridHelper.visible = this.gridShown !== false && this.session.mode !== 'play';
     const date = new Date(Date.UTC(2026, 2, 20, 0) + (tod - 145 / 15) * 3600000);
     const model = this.session.model;
     updateSky(model.sky, daylight, time / 1000, quality === 'low', 0, env, 0, {
@@ -906,7 +943,7 @@ export class WorldBuilderViewport {
       this.lifeOf = run;
     }
     if (this.livingModel !== model) this.life.keep((this.livingModel = model));
-    const ground = (x, z) => terrainHeightAt(this.session.world.terrain, x, z),
+    const ground = (x, z) => standingHeight(this.session.world, x, z),
       characters = this.life.update(model, {
         agents: this.session.simAgents,
         playing,
@@ -941,7 +978,7 @@ export class WorldBuilderViewport {
       rain: Math.max(0, Math.min(100, Number(env.rain) || 0)),
       clock: time / 1000,
       step: this.step,
-      ground: (x, z) => terrainHeightAt(this.session.world.terrain, x, z),
+      ground: (x, z) => standingHeight(this.session.world, x, z),
     });
   }
 }

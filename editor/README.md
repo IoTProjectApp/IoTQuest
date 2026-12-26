@@ -817,6 +817,9 @@ What can be placed is the game's own, in 14 categories (`library.js` shows them;
 - **People, animals, vehicles, water and landmarks** (`living.js`): drawn and moved by the same code as in the game. When the world runs, people do what they are set to do, animals roam near their place, and cars told to drive follow the nearest road.
 - **Buildings and building parts** (`made-pieces.js`, `building-kit.js`): made to measure from their style, storeys, roof and material.
 
+- **Roads, paths and bridges** (`roads.js`): laid over the land as the game's streets are. A road crosses water on a causeway; a bridge arches over it, with railings.
+- **Ponds, lakes and rivers** (`waters.js`): each cuts its own bed into the land, with a shore of its own shape.
+
 After adding to the catalogue, or changing how something in it looks:
 
 ```

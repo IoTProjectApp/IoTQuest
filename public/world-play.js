@@ -19,7 +19,7 @@ import { technicianLook } from './people/character-outfits.js';
 import { TechnicianBody } from './world/technician-body.js';
 import { GLTFLoader } from './vendor/three-addons/GLTFLoader.js';
 import { terrainMesh } from './world-builder/terrain-mesh.js';
-import { terrainHeightAt } from './world-builder/terrain.js';
+import { standingHeight } from './world-builder/roads.js';
 import { esc } from './game/html.js';
 import { worldById, WORLD_ID } from './game/custom-worlds.js';
 import {
@@ -265,7 +265,7 @@ function play() {
     };
   }
 
-  const ground = (x, z) => terrainHeightAt(world.terrain, x, z);
+  const ground = (x, z) => standingHeight(world, x, z);
   let last = performance.now();
   function frame(time) {
     requestAnimationFrame(frame);

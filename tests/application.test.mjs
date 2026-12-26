@@ -28,6 +28,7 @@ import { ADC_SIGNALS, ADC_SCALE, outputLevel } from '../public/sim/signals.js';
 import { checkPredictions } from '../public/quests/weather-quests.js';
 import { neededNow, situationReason } from '../public/quests/situation.js';
 import { conversationHTML } from '../public/ui/conversation-view.js';
+import { Turns } from '../public/people/liveliness.js';
 import { readPlayTarget, findPerson, besidePerson } from '../public/game/editor-play.js';
 import { WORLDS, worldSummaries, worldUrl } from '../public/game/custom-worlds.js';
 import { predictionHTML } from '../public/ui/prediction-view.js';
@@ -96,6 +97,7 @@ import { projectFiles, zipFiles } from '../public/game/project-package.js';
 import { isLocationUnlocked, completedQuestCount } from '../public/game/locations.js';
 import { advancedMenu } from '../public/sim/advanced-tools.js';
 import { weatherHTML } from '../public/ui/travel.js';
+import { townMap, mapOffset } from '../public/ui/town-map.js';
 import { esc, setHTML } from '../public/game/html.js';
 import { sanitizeSaved, sanitizeEvidence } from '../public/game/persistence.js';
 import { highlight } from '../public/sim/syntax-highlight.js';
@@ -343,6 +345,8 @@ function harness(
     matchMedia: (query) => (query.includes('color-scheme') ? themeMedia : { matches: wideScreen }),
     localStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) },
     components,
+    performance,
+    Turns,
     createConversation,
     selectedRequest,
     chooseRequest,
@@ -401,6 +405,8 @@ function harness(
     isLocationUnlocked,
     completedQuestCount,
     advancedMenu,
+    townMap,
+    mapOffset,
     esc,
     setHTML,
     sanitizeSaved,

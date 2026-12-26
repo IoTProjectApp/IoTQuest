@@ -572,10 +572,11 @@ async function startImport(picked) {
   if (!stage.ready) return toast('Wait for the person to appear, then import.', true);
   if (poser.open) poser.close();
   try {
-    const { clip, count } = await readClipFile(picked, await clipLoaders());
+    const { clip, count, hips } = await readClipFile(picked, await clipLoaders());
     state.importing = {
       file: picked.name,
       source: clip,
+      hips,
       count,
       name: nameFromFile(picked.name),
       kind: /walk|run|jog|stroll|march/i.test(picked.name + clip.name) ? 'walk' : 'spot',
@@ -591,7 +592,7 @@ function refit() {
   const imp = state.importing;
   forgetClip(PREVIEW);
   try {
-    imp.fit = fitClip(imp.source, gameBones(), { name: PREVIEW, kind: imp.kind });
+    imp.fit = fitClip(imp.source, gameBones(), { name: PREVIEW, kind: imp.kind, hips: imp.hips });
     imp.error = null;
     CLIPS[PREVIEW] = {
       duration: imp.fit.duration,
@@ -680,7 +681,7 @@ async function addClip() {
     problem = nameProblem(name);
   if (problem) return toast(problem, true);
   try {
-    const fit = fitClip(imp.source, gameBones(), { name, kind: imp.kind }),
+    const fit = fitClip(imp.source, gameBones(), { name, kind: imp.kind, hips: imp.hips }),
       { GLTFExporter } = await clipLoaders(),
       glb = await clipToGlb(fit.clip, GLTFExporter),
       entry = clipEntry(name, fit);
@@ -926,7 +927,7 @@ async function start() {
   if (!state.people.length) {
     $('loading').hidden = false;
     $('loading').textContent =
-      'No one to show: the character models are not downloaded (node scripts/fetch-models.mjs).';
+      'No one to show: the character models (public/models/people) could not be loaded.';
   }
 }
 start().catch((error) => {

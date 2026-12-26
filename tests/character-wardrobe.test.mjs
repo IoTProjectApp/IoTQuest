@@ -41,41 +41,37 @@ test('pieces are sorted into regions by their names; the body, hair and face are
     assert.deepEqual(regionsOf(name), [], name);
   assert.equal(pieceName('Ch42__Eyelashes'), 'Eyelashes');
   assert.ok(isTrim('Ch23_Belt') && isTrim('Ch37_Zipper') && !isTrim('Ch23_Pants'));
-  assert.equal(describe('Josh', 'top'), 'Suit and Shirt');
-  assert.equal(canChange('Alex'), false);
-  assert.equal(canChange('Kate'), true);
+  assert.equal(describe('Louise', 'top'), 'Suit and Shirt');
+  // Everyone of the game's own can change; an imported model is as it came.
+  for (const model of Object.keys(MODEL_PIECES)) assert.equal(canChange(model), true, model);
+  assert.equal(canChange('Imported'), false);
   // Heels go only to someone already in heels.
   assert.deepEqual(donorsFor('Elizabeth', 'shoes').sort(), ['Louise', 'Martha']);
   assert.ok(!donorsFor('Kate', 'shoes').includes('Louise'));
-  assert.ok(!donorsFor('Kate', 'top').includes('Alex'));
+  assert.ok(donorsFor('Kate', 'top').includes('Alex'));
 });
 
 test('a wardrobe is checked: regions, models that lend, shoes swapped not taken off, the base layer', () => {
-  assert.deepEqual(checkWardrobe(undefined, 'Kate'), []);
+  assert.deepEqual(checkWardrobe(undefined), []);
   assert.deepEqual(
-    checkWardrobe(
-      {
-        top: 'off',
-        bottom: 'Shannon',
-        shoes: 'Megan',
-        base: { color: '#112233', sleeves: 'vest', legs: 'knee' },
-      },
-      'Kate',
-    ),
+    checkWardrobe({
+      top: 'off',
+      bottom: 'Shannon',
+      shoes: 'Megan',
+      base: { color: '#112233', sleeves: 'vest', legs: 'knee' },
+    }),
     [],
   );
-  const problems = checkWardrobe(
-    {
-      top: 'Nobody',
-      bottom: 'Jennifer',
-      shoes: 'off',
-      hat: 'off',
-      base: { color: 'red', sleeves: 'cap', legs: 'ankle' },
-    },
-    'Kate',
-  );
+  const problems = checkWardrobe({
+    top: 'Nobody',
+    bottom: 'Nobody',
+    shoes: 'off',
+    hat: 'off',
+    base: { color: 'red', sleeves: 'cap', legs: 'ankle' },
+  });
   assert.equal(problems.length, 7, problems.join('\n'));
-  assert.match(checkWardrobe({ top: 'off' }, 'James').join(' '), /one piece/);
+  // Jennifer is barefoot: she has no shoes to lend.
+  assert.match(checkWardrobe({ shoes: 'Jennifer' }).join(' '), /no shoes to lend/);
   assert.deepEqual(baseOf({ base: { legs: 'long' } }).legs, 'long');
   assert.equal(baseOf({}).sleeves, 'tee');
 });
@@ -169,13 +165,13 @@ test('the base layer goes on, and the piece is hidden, only when the wardrobe ta
 
 test('people wait for the models they borrow from, and one that fails lends nothing', () => {
   const characters = new ThreeCharacters(new THREE.Group());
-  characters.load = (name) => {
-    if (!characters.models.has(name))
-      characters.models.set(name, { promise: new Promise(() => {}) });
-  };
+  characters.load = async (name) => characters.models.set(name, { promise: new Promise(() => {}) });
   assert.deepEqual(characters.donors(undefined, false), {});
   assert.deepEqual(characters.donors({ top: 'off' }, false), {});
-  assert.equal(characters.donors({ top: 'Josh' }, false), null);
+  assert.equal(characters.donors({ top: 'Josh' }, false, 5), null);
+  characters.loadWanted();
+  assert.deepEqual([...characters.models.keys()], ['Josh'], 'and it is sent for');
+  assert.equal(characters.donors({ top: 'Josh' }, false, 5), null);
   const scene = new THREE.Group();
   characters.models.get('Josh').gltf = { scene };
   assert.deepEqual(characters.donors({ top: 'Josh' }, false), { Josh: scene });
@@ -210,8 +206,8 @@ test('the judo class keep their gi; the editor offers the wardrobe and undoes it
   assert.match(judo, /dressed\(JUDO_GI, withoutWardrobe\(/);
   const look = { model: 'Kate', outfit: {} };
   assert.match(wardrobeSection({}, look), /Their own \(shirt\)/);
-  assert.match(wardrobeSection({}, look), /Josh’s suit and shirt/);
-  assert.match(wardrobeSection({}, { model: 'James', outfit: {} }), /made in one piece/);
+  assert.match(wardrobeSection({}, look), /Louise’s suit and shirt/);
+  assert.match(wardrobeSection({}, { model: 'Imported', outfit: {} }), /game's own models only/);
   assert.match(
     wardrobeSection({}, look, { locked: 'The judo class keep their gi on.' }),
     /judo class/,

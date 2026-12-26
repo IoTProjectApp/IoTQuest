@@ -1,6 +1,6 @@
 import { pavement } from './street-network.js';
 import { fromWorld } from './world-math.js';
-import { figure, placeFigure, gaitPose, standPose, SKIN } from './figures.js';
+import { figure, placeFigure, gaitPose, standPose, runTo, SKIN } from './figures.js';
 
 // The three northern blocks are free unless a location's terrace or suburb neighbours already
 // live there (see regional-neighbourhood.js); in that case none of these places are built.
@@ -495,20 +495,12 @@ function updateFootball(item, time, reduced) {
     }
     tx = Math.max(b.x - 11.5, Math.min(b.x + 11.5, tx));
     tz = Math.max(b.z - 13, Math.min(b.z + 13, tz));
-    const dx = tx - p.px,
-      dz = tz - p.pz,
-      dist = Math.hypot(dx, dz),
-      step = Math.min(dist, (p.keeper ? 3 : 6.5) * dt);
-    if (dist > 0.01) {
-      p.px += (dx / dist) * step;
-      p.pz += (dz / dist) * step;
-    }
-    const speed = dt > 0 ? step / dt : 0;
-    p.stride += step * 2.4;
-    // Face the run, or the ball when standing; turn smoothly.
-    const want = speed > 0.6 ? Math.atan2(dz, dx) : Math.atan2(bz - p.pz, bx - p.px);
-    const turn = Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing));
-    p.facing += turn * Math.min(1, dt * 8);
+    // Facing the run, or the ball when standing.
+    const speed = runTo(p, tx, tz, dt, {
+      top: p.keeper ? 2.2 : 5.4,
+      heading: Math.atan2(bz - p.pz, bx - p.px),
+    });
+    p.stride += speed * dt * 2.4;
     let pose;
     if (p.keeper)
       pose = {

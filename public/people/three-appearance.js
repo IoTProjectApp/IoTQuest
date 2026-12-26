@@ -14,14 +14,15 @@ import { headCorrection } from './character-appearance.js';
 // - bold brows, and the build's head correction (the head keeps its shape on a broader body).
 // Height and build themselves are the person's scale, set every frame (three-characters.js).
 
-// Mixamo's pieces: hair and beards, and the eyes and lashes, which keep their colours.
+// The pieces: hair, beards and brows, and the eyes and lashes, which keep their colours.
 const HAIR = /Hair/i,
   BEARD = /Beard/i,
+  BROWS = /brow/i,
   EYES = /lash|Eye/i,
   SKIN = /Body|Face/i;
 const isHairlike = (m) => HAIR.test(m.name) || BEARD.test(m.name) || EYES.test(m.name);
 // A tone is how skin looks in the light; the surface itself is darker than that by this much.
-export const TONE_ON_SKIN = 0.72;
+export const TONE_ON_SKIN = 0.86;
 const darker = (color) => '#' + new THREE.Color(color).multiplyScalar(0.6).getHexString();
 const smooth = THREE.MathUtils.smoothstep,
   clamp = THREE.MathUtils.clamp;
@@ -70,6 +71,12 @@ export class Appearance {
               tone: appearance.skin,
               beard: painted && { kind: painted, color: beardColour, head: measured },
             }),
+        );
+    // Brows go with the hair, a little darker.
+    if (hairColor)
+      for (const piece of meshes.filter((m) => BROWS.test(m.name)))
+        piece.material = this.once(`recolour|${file}|${piece.name}|${hairColor}|`, () =>
+          recolour(piece, darker(hairColor), null),
         );
     if (style === 'own') {
       if (hairColor)
@@ -236,7 +243,8 @@ export function measureHead(root, meshes) {
   const min = (list, axis) => list.reduce((m, v) => Math.min(m, v[axis]), Infinity),
     max = (list, axis) => list.reduce((m, v) => Math.max(m, v[axis]), -Infinity),
     top = max(points, 'y'),
-    eyeY = top - (top - neck.y) * 0.42,
+    eye = root.getObjectByName('mixamorigLeftEye')?.getWorldPosition(new THREE.Vector3()),
+    eyeY = eye?.y ?? top - (top - neck.y) * 0.42,
     crown = points.filter((v) => v.y > eyeY),
     cx = (min(crown, 'x') + max(crown, 'x')) / 2,
     cz = (min(crown, 'z') + max(crown, 'z')) / 2,
@@ -327,7 +335,7 @@ export function measureHead(root, meshes) {
     face = profile.filter(([, z]) => z > front - 0.05),
     highest = (lo, hi) => face.filter(([y]) => y >= lo && y <= hi).sort((a, b) => b[1] - a[1])[0],
     lowest = (lo, hi) => face.filter(([y]) => y >= lo && y <= hi).sort((a, b) => a[1] - b[1])[0];
-  // The nose's tip, the dip under it, and the mouth 1.6 cm below that (on every Mixamo face); the
+  // The nose's tip, the dip under it, and the mouth 1.6 cm below that; the
   // chin is the face's front below the lips, and the jaw's underside where the face then falls away.
   const noseY = highest(eyeY - 0.06, eyeY - 0.005)?.[0] ?? eyeY - 0.03,
     underNose = lowest(noseY - 0.03, noseY - 0.01)?.[0] ?? noseY - 0.02,
@@ -858,7 +866,7 @@ function browGeometry({ centre, eyeY, halfX, frontAt }, side) {
 // middle of the beard and thinning at its edges, with fine bristles (and, for longer beards,
 // clumps) so it reads as hair growing from the skin.
 const BEARDS = { stubble: 1, short: 2, full: 3, goatee: 4, moustache: 5 };
-function skinMaterial(piece, { tone, beard }) {
+export function skinMaterial(piece, { tone, beard }) {
   const material = piece.material.clone(),
     mean = meanSkin(piece),
     LUM = `vec3(${LUMA.join(', ')})`;
@@ -951,6 +959,8 @@ function meanColour(pieces) {
 }
 // The average brightness (linear) of the skin painted on this piece.
 function meanSkin(piece) {
+  // (The game's own people carry it.)
+  if (piece.material.userData.skin) return piece.material.userData.skin[2];
   const image = piece.material.map?.image;
   if (!image) return 0.4;
   const size = 96,

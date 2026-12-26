@@ -52,7 +52,7 @@ export function buildJudoDojo(model, { b, origin, box }) {
   for (const z of [-8, -5, -2, 1, 4])
     prop(13.7, 1.15, z, 0.22, 1.8, 2.8, '#8ca98b', { surface: 'fabric' });
   prop(1, 1.9, -13.75, 7, 1.7, 0.12, '#a88f65', { surface: 'timber' });
-  prop(1, 1.9, -13.66, 5.7, 1.35, 0.08, '#e6dcc6', { surface: 'fabric' });
+  prop(1, 1.9, -13.66, 5.7, 1.35, 0.08, '#e6dcc6', { surface: 'fabric', soft: false });
   prop(1, 2.05, -13.6, 0.18, 0.7, 0.05, '#516367');
   prop(1, 1.8, -13.6, 0.8, 0.1, 0.05, '#516367');
   prop(11, 1.1, -11.5, 3, 1.8, 1.2, '#ad9570', { solid: true, surface: 'timber' });

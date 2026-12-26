@@ -134,6 +134,11 @@ function freeGround(model) {
       }
   }
   for (const c of model.colliders) mark(c.x, c.z, c.w, c.d);
+  // Nor on the grounds people play, train and park buses on, grass or not.
+  const { sim, origin } = model.community || {};
+  for (const b of sim?.map.buildings || [])
+    if (/^(playground2?|football|outdoorgym|basketball|busdepot)$/.test(b.type))
+      mark(b.x + origin.x, b.z + origin.z, b.w, b.d);
   return (x, z, r = 0.6) => {
     for (let i = Math.floor(x - r); i <= Math.floor(x + r); i++)
       for (let j = Math.floor(z - r); j <= Math.floor(z + r); j++)
@@ -1314,12 +1319,12 @@ export function tower(s, x, y, z, r, h, tip, theme, { windows = 2 } = {}) {
 function garden(s, plan) {
   const { theme, roadX: X } = plan,
     rand = dice(17);
-  // The street runs on to the bridge between lanterns.
+  // The street runs on to the bridge between lanterns, just above the town's own ground.
   s.paint('stone', theme.paving).quad(
-    [X - 5, -0.05, -79],
-    [X + 5, -0.05, -79],
-    [X + 5, -0.05, RIM + 0.5],
-    [X - 5, -0.05, RIM + 0.5],
+    [X - 5, -0.02, -79],
+    [X + 5, -0.02, -79],
+    [X + 5, -0.02, RIM + 0.5],
+    [X - 5, -0.02, RIM + 0.5],
     { n: [0, 1, 0] },
   );
   for (let i = 0; i < 4; i++)

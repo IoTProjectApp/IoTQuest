@@ -1,7 +1,8 @@
-// The motion-captured clips characters play (public/models/people/animations.glb): each one's
-// length, and for walks the distance one cycle covers, so feet keep pace with the ground. Values
-// come from animations.json (a test checks they match). Travel is in metres in the character's
-// frame: [sideways, forward].
+// The clips characters play (public/models/people/animations.glb, made by scripts/people/motions.py
+// mostly from recordings of real people): each one's length, and for walks the distance one cycle
+// covers, how many strides (left and right) that is and where in one it starts, so feet keep pace
+// with the ground. Values come from animations.json (a test checks they match). Travel is in metres
+// in the character's frame: [sideways, forward].
 //
 // Clips imported in the Character Editor (editor/workspaces/character-editor, launched with
 // scripts/world-editor.sh) join them from data/clips.js:
@@ -11,26 +12,37 @@
 import IMPORTED from '../data/clips.js';
 
 const BUILT_IN = {
-  Bow: { duration: 2.733 },
-  FightingIdle: { duration: 3.3 },
-  Idle: { duration: 8.333 },
-  Walking: { duration: 1.233, stride: 1.274 },
-  FemaleWalk: { duration: 1.167, stride: 1.41 },
-  TakedownAttacker: { duration: 3.5, end: [-0.164, 0.798] },
-  TakedownVictim: { duration: 3.5, end: [-0.142, -1.143] },
-  GettingUp: { duration: 8.333, start: [0.045, -0.214], end: [0.085, 0.469] },
-  Jogging: { duration: 2.567, stride: 4.817 },
-  Talking: { duration: 10.267 },
-  TalkingAsk: { duration: 3.767 },
-  SittingIdle: { duration: 2.967 },
-  Dribble: { duration: 2.1 },
-  Breaststroke: { duration: 5 },
-  TreadingWater: { duration: 3 },
+  Walking: { duration: 2.267, stride: 2.575, strides: 2, phase: 0.143 },
+  WalkingEasy: { duration: 2.433, stride: 2.87, strides: 2, phase: 0.734 },
+  FemaleWalk: { duration: 2.133, stride: 3.087, strides: 2, phase: 0.283 },
+  FemaleWalkEasy: { duration: 2.467, stride: 2.241, strides: 2, phase: 0.682 },
+  Jogging: { duration: 0.767, stride: 2.343, phase: 0.829 },
+  Idle: { duration: 5.333 },
+  IdleLook: { duration: 6.967 },
+  IdleShift: { duration: 9.3 },
+  IdleArms: { duration: 4.833 },
+  Waiting: { duration: 5.767 },
+  Talking: { duration: 10.167 },
+  TalkingAsk: { duration: 4 },
+  Listening: { duration: 5.333 },
+  Wave: { duration: 3.033 },
+  Handshake: { duration: 3.667 },
+  Laugh: { duration: 5.267 },
+  Phone: { duration: 3.867 },
+  Bow: { duration: 2.7 },
+  SittingIdle: { duration: 6 },
+  Dribble: { duration: 1.8 },
+  AirSquat: { duration: 2.367 },
+  OverheadSquat: { duration: 2.367 },
   KettlebellSwing: { duration: 1.967 },
-  OverheadSquat: { duration: 1.867 },
-  AirSquat: { duration: 1.867 },
-  SoccerPass: { duration: 1.6 },
+  SoccerPass: { duration: 1.567 },
   GoalkeeperIdle: { duration: 4.633 },
+  Breaststroke: { duration: 1.833 },
+  TreadingWater: { duration: 3 },
+  FightingIdle: { duration: 3.3 },
+  TakedownAttacker: { duration: 3.467, end: [-0.057, 0.268] },
+  TakedownVictim: { duration: 3.467, end: [-0.05, -0.62] },
+  GettingUp: { duration: 4.967, start: [-0.299, -0.038], end: [0.026, -0.046] },
 };
 export const CLIP_NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
 // Whether an imported clip's entry can be played.

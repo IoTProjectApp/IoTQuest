@@ -2,7 +2,7 @@
 // them, and the editor's model of them (editor/workspaces/character-editor/people-session.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+
 import {
   PEOPLE_SETTINGS,
   addOwnPeople,
@@ -23,8 +23,6 @@ import { PeopleSession } from '../editor/workspaces/character-editor/people-sess
 import { cityWorld } from '../editor/workspaces/character-editor/city-world.js';
 import { groupOf, ownEntry } from '../editor/workspaces/character-editor/people.js';
 
-const modelsMissing =
-  !existsSync('public/models/people/animations.json') && 'character models not downloaded';
 const ana = { id: 'own:ana', name: 'Ana', city: 'legacy', at: [3, 9], role: 'Baker', bio: '' };
 // Runs `check` with these people and routines in force, then puts the saved ones back.
 function withPeople({ people = [], routines = {} }, check) {
@@ -170,33 +168,29 @@ function frames(times, state = {}) {
   }
 }
 
-test(
-  'in the game, they are drawn, walk their routine and play each stop’s clip',
-  { skip: modelsMissing },
-  () => {
-    const routine = {
-      stops: [
-        { at: [3, 9], stay: 5, clip: 'TalkingAsk' },
-        { at: [9, 9], stay: 5 },
-      ],
-    };
-    withPeople({ people: [ana], routines: { 'own:ana': routine } }, () => {
-      const walk = 6 / ROUTINE_WALK,
-        seen = frames([1, 1.1, 5 + walk / 2, 5 + walk / 2 + 0.1, 5 + walk + 1]).map((f) =>
-          f.find((c) => c.key === 'own:ana'),
-        );
-      assert.ok(seen.every(Boolean), 'drawn in every frame');
-      assert.deepEqual([seen[0].x, seen[0].z], [3, 9]);
-      assert.equal(seen[1].clips[0].name, 'TalkingAsk');
-      assert.ok(Math.abs(seen[3].x - 6) < 0.2, 'halfway along');
-      assert.ok(
-        seen[3].clips.some((c) => c.name === 'Walking' || c.name === 'FemaleWalk'),
-        'walking between stops',
+test('in the game, they are drawn, walk their routine and play each stop’s clip', () => {
+  const routine = {
+    stops: [
+      { at: [3, 9], stay: 5, clip: 'TalkingAsk' },
+      { at: [9, 9], stay: 5 },
+    ],
+  };
+  withPeople({ people: [ana], routines: { 'own:ana': routine } }, () => {
+    const walk = 6 / ROUTINE_WALK,
+      seen = frames([1, 1.1, 5 + walk / 2, 5 + walk / 2 + 0.1, 5 + walk + 1]).map((f) =>
+        f.find((c) => c.key === 'own:ana'),
       );
-      assert.ok(Math.abs(seen[4].x - 9) < 1e-9);
-    });
-  },
-);
+    assert.ok(seen.every(Boolean), 'drawn in every frame');
+    assert.deepEqual([seen[0].x, seen[0].z], [3, 9]);
+    assert.equal(seen[1].clips[0].name, 'TalkingAsk');
+    assert.ok(Math.abs(seen[3].x - 6) < 0.2, 'halfway along');
+    assert.ok(
+      seen[3].clips.some((c) => c.name === 'Walking' || c.name === 'FemaleWalk'),
+      'walking between stops',
+    );
+    assert.ok(Math.abs(seen[4].x - 9) < 1e-9);
+  });
+});
 
 test('the editor adds, changes and removes people in the Character Editor’s history', () => {
   const characters = new CharacterSession(),

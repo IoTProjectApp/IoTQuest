@@ -1225,6 +1225,33 @@ progress::-moz-progress-bar {
   height: 52%;
   background: repeating-linear-gradient(90deg, #7f9463 0 7px, #66784f 7px 10px);
 }
+/* Away from home it shows the town, slid along under the dot (ui/town-map.js). */
+.mini-town {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: none;
+}
+.minimap.in-town .mini-town {
+  display: block;
+}
+.minimap.in-town :is(.mini-house, .mini-garden) {
+  display: none;
+}
+.mini-town svg {
+  display: block;
+}
+.mini-road {
+  fill: #767a74;
+}
+.mini-place {
+  fill: #c9b79c;
+}
+.mini-home {
+  fill: #e0c48c;
+}
+.mini-green {
+  fill: #7f9463;
+}
 .minimap i {
   position: absolute;
   width: 8px;
@@ -1344,6 +1371,10 @@ progress::-moz-progress-bar {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* As wide as the name wherever it stands: by the right-hand edge it would wrap, and its size is
+     measured once (world-labels.js). */
+  width: max-content;
+  max-width: 100%;
   transform: translate(-50%, -70%);
   pointer-events: none;
 }

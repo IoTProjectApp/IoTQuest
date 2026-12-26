@@ -84,6 +84,7 @@ export function createCommunity(location = {}, layout = streetLayoutFor(location
   junctions.push(...network.junctions);
   segments.push(...network.segments);
   crossings.push(...network.crossings);
+  for (const c of crossings) c.pavement = network.alongPavement.has(c.id);
   // Driveways branch from lanes into open yards, outside building footprints.
   const lane = '1:2>2:2:out',
     end = '1:2>2:2:in';
@@ -99,6 +100,8 @@ export function createCommunity(location = {}, layout = streetLayoutFor(location
   roads.node('yard-exit', 32, roads.nodes[lane].z);
   roads.edge('parking', 'yard-exit', { turn: true, driveway: true });
   roads.edge('yard-exit', end, { approach: '2:2', axis: 'EW' });
+  // Where the two driveways cross the pavement: { x, z: the road's middle, width }.
+  const yardDrives = [22, 32].map((x) => ({ x, z: 48, width: 5.4 }));
   junctions.push({ id: 'yard', x: 25, z: 40, owner: null, signal: false });
   const apron = {
     id: 'yard-crossing',
@@ -174,10 +177,11 @@ export function createCommunity(location = {}, layout = streetLayoutFor(location
       id: 'parking',
       name: 'Parking & bus stop',
       // The paved lot drawn in 3D (and the area clicks select): around the parking road node.
+      // It stops at the pavement, which its two driveways cross to the road (yardDrives).
       x: 32,
-      z: 37,
+      z: 35.4,
       w: 16,
-      d: 10,
+      d: 6.8,
       node: '2:2/-1/-1',
       district: 'Logistics',
       type: 'parking',
@@ -309,6 +313,7 @@ export function createCommunity(location = {}, layout = streetLayoutFor(location
     junctions,
     segments,
     crossings,
+    yardDrives,
     buildings,
   };
 }
@@ -441,7 +446,7 @@ export class CommunitySimulation {
       goal,
     };
     Object.assign(v, pose(v, this.map.roads));
-    if (this.vehicles.some((o) => overlaps(v, o, 1.5))) return null;
+    if (this.vehicles.some((o) => overlaps(v, o, 1.5)) || this.onFoot(v)) return null;
     this.vehicles.push(v);
     return v;
   }
@@ -726,7 +731,7 @@ export class CommunitySimulation {
         else if (edge.length - v.progress < 0.5) j.owner = v.id;
       }
       // Applied after the junction check, which sets its own stopping distance.
-      gap = Math.min(gap, stopGap);
+      gap = Math.min(gap, stopGap, this.technicianAhead(v));
       for (const other of this.vehicles)
         if (other !== v && other.route[other.index] === edge && other.progress > v.progress)
           gap = Math.min(
@@ -751,7 +756,8 @@ export class CommunitySimulation {
         this.vehicles.some((o) => o !== v && overlaps(proposed, o)) ||
         this.people.some((p) =>
           overlaps(proposed, { ...p, angle: 0, length: 0.6, width: 0.6 }, 0.2),
-        )
+        ) ||
+        (this.onFoot(proposed) && !this.onFoot(v))
       ) {
         v.speed = 0;
         continue;
@@ -788,6 +794,24 @@ export class CommunitySimulation {
         }
       }
     }
+  }
+  // The technician walks about the town too (`technician`, { x, z }, set by World3D): vehicles pull
+  // up short of them, and none drives into them.
+  technicianAhead(v) {
+    if (!this.technician) return Infinity;
+    const dx = this.technician.x - v.x,
+      dz = this.technician.z - v.z,
+      ahead = dx * Math.cos(v.angle) + dz * Math.sin(v.angle),
+      aside = Math.abs(dz * Math.cos(v.angle) - dx * Math.sin(v.angle));
+    return ahead > 0 && ahead < 16 && aside < v.width / 2 + 0.7
+      ? Math.max(0, ahead - v.length / 2 - 1.5)
+      : Infinity;
+  }
+  onFoot(v) {
+    return (
+      !!this.technician &&
+      overlaps(v, { ...this.technician, angle: 0, length: 0.5, width: 0.5 }, 0.15)
+    );
   }
   // Stop and give-way junctions (street-network.js): vehicles at the line go in the order they
   // arrived, and at a stop sign each first comes to a full stop.

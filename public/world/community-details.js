@@ -167,23 +167,21 @@ export function detailCommunity(model, { sim, origin, location, box, objects }) 
         }
         continue;
       }
-      const homeAccess = sim.map.homeDriveway;
-      if (
-        homeAccess &&
-        horizontal &&
-        side === -1 &&
-        z === homeAccess.z &&
-        a.x < homeAccess.x &&
-        b.x > homeAccess.x
-      ) {
-        for (const [start, end] of [
-          [a.x + 6.5, homeAccess.x - homeAccess.width / 2],
-          [homeAccess.x + homeAccess.width / 2, b.x - 6.5],
-        ])
+      // The kerb is dropped for the home's driveway and the loading yard's two.
+      const drives = [sim.map.homeDriveway, ...(sim.map.yardDrives || [])]
+        .filter((d) => d && horizontal && side === -1 && z === d.z && a.x < d.x && b.x > d.x)
+        .sort((p, q) => p.x - q.x);
+      if (drives.length) {
+        const ends = [a.x + 6.5];
+        for (const d of drives) ends.push(d.x - d.width / 2, d.x + d.width / 2);
+        ends.push(b.x - 6.5);
+        for (let i = 0; i < ends.length; i += 2) {
+          const [start, end] = [ends[i], ends[i + 1]];
           if (end > start) {
             detail((start + end) / 2, 0.16, z - 6.15, end - start, 0.18, 0.22, '#adafa6');
             detail((start + end) / 2, 0.126, z - 5.7, end - start, 0.012, 0.1, '#dedbd0');
           }
+        }
         continue;
       }
       const stationGaps = (sim.map.stationDriveways || []).filter(
@@ -420,8 +418,9 @@ export function detailCommunity(model, { sim, origin, location, box, objects }) 
     [40, -13],
     [-40, 25],
     [38, 23],
-    [-28, 42],
   ]) {
+    // Not in the home's own garden, which the town is built round.
+    if (Math.abs(x + origin.x) < 17 && Math.abs(z + origin.z) < 14) continue;
     if (
       sim.map.buildings.some(
         (b) => b.residential && Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 3,
@@ -440,9 +439,6 @@ export function detailCommunity(model, { sim, origin, location, box, objects }) 
       objects.push(mesh);
     }
   }
-  // Parking wheel stops and paint only; keep the delivery/parking routes unobstructed.
-  for (let x = 26; x <= 38; x += 4) {
-    prop(x, 0.2, 40.6, 2.1, 0.22, 0.24, '#babcae');
-    detail(x, 0.173, 34, 1.3, 0.012, 0.12, '#e2dfcc');
-  }
+  // Wheel stops at the back of the parking bays, off the delivery and parking routes.
+  for (let x = 28; x <= 36; x += 4) prop(x, 0.2, 32.7, 1.9, 0.14, 0.2, '#babcae');
 }

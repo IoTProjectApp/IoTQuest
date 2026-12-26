@@ -5,6 +5,7 @@
 // rest runs under Node in the tests.
 import * as THREE from '../../../public/vendor/three.module.min.js';
 import { CLIPS, CLIP_NAME } from '../../../public/people/character-clips.js';
+import { HIPS_HEIGHT } from '../../../public/people/character-models.js';
 
 export class ClipError extends Error {}
 
@@ -19,13 +20,14 @@ export function boneName(raw, bones) {
   return name;
 }
 
-// The clip in a picked file ({ ext, bytes }): its first animation and how many it has.
+// The clip in a picked file ({ ext, bytes }): its first animation, how many it has, and how high the
+// hips of the body it was made on are, in the file's units (null if it does not say).
 export async function readClipFile({ ext, bytes }, { GLTFLoader, FBXLoader }) {
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  let animations;
+  let animations, scene;
   try {
-    if (ext === 'fbx') animations = new FBXLoader().parse(buffer, '').animations;
-    else animations = (await new GLTFLoader().parseAsync(buffer, '')).animations;
+    if (ext === 'fbx') ({ animations } = scene = new FBXLoader().parse(buffer, ''));
+    else ({ animations, scene } = await new GLTFLoader().parseAsync(buffer, ''));
   } catch (error) {
     throw new ClipError(
       'The file could not be read' +
@@ -35,14 +37,23 @@ export async function readClipFile({ ext, bytes }, { GLTFLoader, FBXLoader }) {
     );
   }
   if (!animations?.length) throw new ClipError('The file has no animation in it.');
-  return { clip: animations[0], count: animations.length };
+  let hips = null;
+  scene?.traverse((o) => {
+    if (!hips && /(^|[:_|])(mixamorig\d*[:_]?)?Hips$/i.test(o.name)) hips = o.position.y || null;
+  });
+  return { clip: animations[0], count: animations.length, hips };
 }
 
 const round = (v) => +v.toFixed(3);
 // The clip fitted to the game's skeleton (`bones`: the game's bone names). kind 'spot' plays where
 // the character stands; 'walk' measures how far one cycle travels (its stride) for the game to
-// move them that far. Returns { clip, matched, unmatched, missing, duration, stride, travel }.
-export function fitClip(source, bones, { name = source.name, kind = 'spot' } = {}) {
+// move them that far. hips: how high they are on the body it was made on (readClipFile), so that a
+// taller or shorter one's feet still meet the ground. Returns { clip, matched, unmatched, missing, duration, stride, travel }.
+export function fitClip(
+  source,
+  bones,
+  { name = source.name, kind = 'spot', hips: made = null } = {},
+) {
   bones = new Set(bones);
   const matched = new Set(),
     unmatched = new Set(),
@@ -69,9 +80,13 @@ export function fitClip(source, bones, { name = source.name, kind = 'spot' } = {
   if (hips) {
     let top = 0;
     for (let i = 1; i < hips.values.length; i += 3) top = Math.max(top, Math.abs(hips.values[i]));
-    if (top > 0 && top < 5)
+    // (Hips can start on the ground; whoever made the clip stood somewhere from 40 cm to 2 m.)
+    const metres = top > 0 && top < 5,
+      stood = made * (metres ? 100 : 1),
+      scale = (metres ? 100 : 1) * (stood > 40 && stood < 200 ? (HIPS_HEIGHT * 100) / stood : 1);
+    if (scale !== 1)
       for (const t of tracks)
-        if (t.name.endsWith('.position')) t.values = t.values.map((v) => v * 100);
+        if (t.name.endsWith('.position')) t.values = t.values.map((v) => v * scale);
   }
   let travel = [0, 0];
   if (hips) {

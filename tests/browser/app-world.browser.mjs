@@ -167,6 +167,8 @@ for (const language of ['cpp', 'python'])
 
 test('new residential resident opens its own automation request from inside the home', async () => {
   const { page, errors } = await openHome();
+  await page.locator('#exploreCommunity').click();
+  await settle(page);
   await page.locator('[data-community-building="residence1"]').click();
   await page.waitForTimeout(1000);
   await page.keyboard.press('t');
@@ -314,4 +316,26 @@ test('the technician walks while a key is held, slides to a stop and can jump', 
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+test('the technician walks out of the gate into the town, and the map follows', async () => {
+  const { page, errors } = await openHome({ reducedMotion: 'reduce' });
+  await page.locator('#worldCanvas').focus();
+  assert.equal(await page.locator('#minimap.in-town').count(), 0, 'starts at home');
+  // Down and right together lead straight to the gate from where they arrive.
+  await page.keyboard.down('ArrowDown');
+  await page.keyboard.down('ArrowRight');
+  await page.waitForSelector('#minimap.in-town', { timeout: 90_000 });
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.up('ArrowRight');
+  const map = await page.evaluate(() => ({
+    streets: document.querySelectorAll('#miniTown .mini-road').length,
+    dot: document.getElementById('miniPlayer').style.left,
+    followed: document.getElementById('followCamera').getAttribute('aria-pressed'),
+  }));
+  assert.ok(map.streets > 20);
+  assert.equal(map.dot, '50%');
+  assert.equal(map.followed, 'true');
+  assert.deepEqual(errors, []);
+  await page.close();
 });

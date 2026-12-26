@@ -15,8 +15,12 @@ import { RealmView, realmLight } from './realm/realm-view.js';
 import { realmOutlook } from './realm/realm-scene.js';
 import { sceneFor } from './realm/scenes.js';
 import { AmbientLife } from './ambient-life.js';
+import { AnimalHerd } from './animal-herd.js';
 import { VehicleFleet } from './vehicle-fleet.js';
 import { vehicleShape } from './vehicle-shapes.js';
+import { CLOTH, softKey, softKind, softShape } from './soft-shapes.js';
+import { plainWater, waterCode, WaterView } from './water.js';
+import { MAX_SPLASHES } from './water-shaders.js';
 
 // The world with realistic light, for devices with a graphics processor: sun and moon shadows from
 // every object, textured and shiny surfaces, leafy trees, a real sky with clouds, soft shading in
@@ -24,6 +28,8 @@ import { vehicleShape } from './vehicle-shapes.js';
 // ThreeWorldRenderer, whose plainer look it falls back to (setDetailed(false)) on software WebGL,
 // where all this would be far too slow, or when the player turns detailed graphics off.
 
+// Soft furnishings larger than this on screen (their radius in pixels) are given their full shape.
+const SOFT_PIXELS = 13;
 const { MAX_LAMPS, LIGHT_POOL, PETAL, PAINT, STEAM, SCREEN, SCREENS } = SHADERS;
 
 // Settings from best to lightest. A device that cannot keep up steps down (see pace()).
@@ -149,17 +155,36 @@ export function bedPlants(bed) {
     }
     for (let i = 0; i < 24; i++) {
       const [px, pz] = spot(),
-        size = 0.08 + rand() * 0.05;
+        size = 0.08 + rand() * 0.05,
+        tall = 0.2 + rand() * 0.12,
+        lean = [(rand() - 0.5) * 0.7, rand() * 6, (rand() - 0.5) * 0.7];
       plants.push({
         shape: 'sphere',
-        pos: [px, top + 0.2 + rand() * 0.12, pz],
+        pos: [px, top + tall, pz],
         size: [size, size, size],
         color: colours[(own + (i % 3 === 0 ? 1 : 0)) % colours.length],
-        rotation: [(rand() - 0.5) * 0.7, rand() * 6, (rand() - 0.5) * 0.7],
+        rotation: lean,
         flower: 'head',
         extra: true,
       });
+      plants.push({
+        shape: 'cylinder',
+        pos: [px, top + tall / 2, pz],
+        size: [0.009, tall, 0.009],
+        color: '#5f8a44',
+        surface: 'foliage',
+      });
     }
+    // Earth inside a stone rim.
+    plants.push({
+      shape: 'box',
+      pos: [x, top + 0.004, z],
+      size: [w - 0.16, 0.05, d - 0.16],
+      rotation: bed.rotation || [0, 0, 0],
+      color: '#7a5a3c',
+      surface: 'soil',
+      rounded: false,
+    });
     planted.set(bed, plants);
   }
   return plants;
@@ -228,6 +253,8 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     if (this.sky) this.sky.visible = this.detailed;
     if (this.grass) this.grass.visible = this.fall.visible = false;
     if (!this.detailed) this.realm?.hide();
+    if (!this.detailed) this.herd?.hide();
+    this.water?.[this.detailed ? 'show' : 'hide']();
     if (!this.detailed) this.plainSun();
     this.batches.scale.x = 1;
     this.settle = 60;
@@ -310,8 +337,16 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       uMiddle: vec3(),
       uReach: value(40),
       uPixel: value(0.001),
+      // Where water is stirred, and the picture for it to mirror (water.js).
+      uSplashCount: value(0),
+      uSplash: value(Array.from({ length: MAX_SPLASHES }, () => new THREE.Vector4())),
+      uReflection: value(null),
+      uReflectionMatrix: value(new THREE.Matrix4()),
+      uReflected: value(new THREE.Vector2()),
     };
     this.realm = new RealmView(this.scene, this.light);
+    this.herd = new AnimalHerd(this.scene, this.light);
+    this.water = new WaterView(this.scene, this.light);
     this.detailMaterials = new Map();
     this.depthMaterials = {
       solid: this.depthMaterial(null),
@@ -486,7 +521,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
   }
   // Places the grass around what the camera looks at, first drawing the ground there from above
   // (again only when the view has moved on, or now and then for things that move).
-  growGrass({ camera, eye, pixelScale }) {
+  growGrass({ camera, eye, pixelScale, floor = 0 }) {
     const across = LEVELS[this.level].grass,
       [tx, ty, tz] = this.modelTarget,
       distance = Math.hypot(eye[0] - tx, eye[1] - ty, eye[2] - tz);
@@ -507,7 +542,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     const [cx, cz] = cell.split(',').map(Number),
       half = LAWN / 2 + 3,
       // Looking straight down from 1.6 m up, so branches and roofs overhead do not hide the lawn.
-      top = 1.6,
+      top = 1.6 + floor,
       deep = 12;
     // prettier-ignore
     u.uGroundMatrix.value.set(
@@ -527,6 +562,11 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     this.three.setRenderTarget(this.ground);
     this.three.setClearColor(0x000000, 0);
     this.three.render(this.batches, this.passCamera);
+    if (this.inRealm) {
+      this.three.autoClear = false;
+      this.realm.drawGround(this.three, this.passCamera, u.uGroundMatrix, cx, cz, half);
+      this.three.autoClear = true;
+    }
     for (const [mesh, material] of shown) {
       mesh.material = material;
       mesh.visible = true;
@@ -578,7 +618,6 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     if (m.vehicle) return m.shape;
     if (this.detailed) {
       if (m.flower === 'head' && pixels > 2) return 'bloom';
-      if (m.fountainSpray) return 'sphere:low';
     }
     const kind = this.detailed && leafKind(m);
     if (kind && pixels > MID_LEAVES && (m.opacity ?? 1) >= 0.99)
@@ -587,10 +626,17 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
         kind +
         (pixels > CLOSE_LEAVES ? ':close' : pixels > NEAR_LEAVES ? ':near' : ':mid')
       );
-    return geometryKey(m, pixels);
+    const soft = this.detailed && pixels > SOFT_PIXELS && softKind(m);
+    return (soft && softKey(m, soft)) || geometryKey(m, pixels);
   }
   shape(key) {
     let g = this.geometries[key];
+    if (!g && key.startsWith('soft:')) {
+      const { position, normal } = softShape(key);
+      g = this.geometries[key] = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    }
     if (key === 'bloom' && !g) {
       const { position, normal } = bloomShape();
       g = this.geometries[key] = new THREE.BufferGeometry();
@@ -638,9 +684,17 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       // Petals are thin.
       shrink(out, offset, 1.1, 0.3, 1.1);
       out[offset + 20] = PETAL;
-    } else if (m.fountainSpray) {
-      shrink(out, offset, 0.42, 0.5, 0.42);
+    } else if (out[offset + 20] === SURFACE.water) out[offset + 21] = waterCode(m);
+    else if (m.flooring) out[offset + 20] = m.flooring === 'boards' ? SURFACE.timber : SURFACE.tile;
+    else if (m.shape === 'leaf' && m.vegetation) out[offset + 21] = 2.6;
+    else if (m.vegetation === 'tree' && out[offset + 20] === SURFACE.timber) out[offset + 21] = 2.9;
+    else if (softKind(m)) {
+      out[offset + 20] = SURFACE.fabric;
+      out[offset + 21] = CLOTH[softKind(m)] + 0.9;
+    } else if (m.material === 'ceramic' && Math.max(...m.size) < 3) {
+      // Glazed, not the bare stone it shares its other looks with.
       out[offset + 20] = SURFACE.plain;
+      out[offset + 21] = 0.16;
     }
   }
   render(frame) {
@@ -668,6 +722,15 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     }
     this.fleet.update(frame);
     this.life.update(frame);
+    this.herd.update(frame, {
+      visible: frustumTest(frame.matrix, frame.pixelScale),
+      level: this.level,
+      mirrored: frame.camera.mirrored,
+    });
+    this.water.update(frame, {
+      visible: frustumTest(frame.matrix, frame.pixelScale),
+      level: this.level,
+    });
     const objects = frame.objects.concat(this.plants, this.fleet.drawn, this.life.drawn);
     this.fillBatches({ ...frame, objects }, this.sees(frame, reach));
     this.growGrass(frame);
@@ -700,7 +763,66 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     this.three.setRenderTarget(this.targets.world);
     this.three.setClearColor(0x000000, 1);
     this.three.render(this.scene, this.camera);
+    this.reflect(frame);
     this.finish(frame, light);
+  }
+  // Draws what stands around the nearest large water as seen from below its face, for the water to
+  // mirror from the next frame on. Only at the best setting; elsewhere water mirrors the sky.
+  reflect(frame) {
+    const u = this.light,
+      height =
+        this.level === 0
+          ? this.water.mirror(frame, frustumTest(frame.matrix, frame.pixelScale))
+          : null,
+      shown = u.uReflected.value;
+    // It fades in and out, so that nothing jumps as the camera moves on.
+    shown.x = clamp01(shown.x + (height === null ? -0.08 : 0.08));
+    if (height !== null) shown.y = height;
+    if (!shown.x) return;
+    const { reflection } = this.targets,
+      { camera } = frame,
+      flip = camera.mirrored ? -1 : 1,
+      under = (this.under ??= new THREE.PerspectiveCamera()),
+      below = ([x, y, z]) => [x, 2 * shown.y - y, z];
+    under.position.set(...below(camera.eye));
+    under.lookAt(...below(camera.target));
+    under.projectionMatrix.copy(this.camera.projectionMatrix);
+    under.updateMatrixWorld(true);
+    // Nothing below the water may show: the near side of the view is laid along its face.
+    const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(shown.y + 0.015)).applyMatrix4(
+        under.matrixWorldInverse,
+      ),
+      e = under.projectionMatrix.elements,
+      plane = new THREE.Vector4(clip.normal.x, clip.normal.y, clip.normal.z, clip.constant),
+      far = new THREE.Vector4(
+        (Math.sign(plane.x) + e[8]) / e[0],
+        (Math.sign(plane.y) + e[9]) / e[5],
+        -1,
+        (1 + e[10]) / e[14],
+      );
+    plane.multiplyScalar(2 / plane.dot(far));
+    [e[2], e[6], e[10], e[14]] = [plane.x, plane.y, plane.z + 1, plane.w];
+    under.projectionMatrixInverse.copy(under.projectionMatrix).invert();
+    const matrix = u.uReflectionMatrix.value
+        .multiplyMatrices(under.projectionMatrix, under.matrixWorldInverse)
+        .multiply(new THREE.Matrix4().makeScale(flip, 1, 1)),
+      { shadowMap } = this.three,
+      hidden = [this.grass, this.fall].filter((o) => o?.visible);
+    u.uViewProjection.value.copy(matrix);
+    u.uInverse.value.copy(matrix).invert();
+    u.uEye.value.y = 2 * shown.y - frame.eye[1];
+    u.uReflection.value = null;
+    for (const o of hidden) o.visible = false;
+    // The shadows are this frame's own already.
+    shadowMap.autoUpdate = false;
+    this.three.setRenderTarget(reflection);
+    this.three.render(this.scene, under);
+    shadowMap.autoUpdate = true;
+    for (const o of hidden) o.visible = true;
+    u.uReflection.value = reflection.texture;
+    u.uViewProjection.value.fromArray(frame.matrix);
+    u.uInverse.value.copy(u.uViewProjection.value).invert();
+    u.uEye.value.y = frame.eye[1];
   }
   // What to draw: whatever the camera sees, and things outside its view that could throw a shadow
   // into it.
@@ -713,11 +835,12 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
         m.cloudPuff ||
         m.raindrop ||
         m.wetFilm ||
-        m.fountainRipple ||
+        plainWater(m) ||
+        m.floorLine ||
         (m.size && paintedShadow(m))
       )
         return 0;
-      if (this.fleet.hidden.has(m) || m.screenGlare) return 0;
+      if (this.fleet.hidden.has(m) || this.herd.hidden.has(m) || m.screenGlare) return 0;
       // The realm has its own ground and heights.
       if (this.inRealm && (m.landscapeGround || m.standIn || REPLACED.has(m.terrainFeature)))
         return 0;
@@ -864,14 +987,17 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
       key,
       world: target(width, height, { depthBuffer: true, depthTexture, samples }),
       occlusion: [target(...half), target(...half)],
+      // What the nearest water mirrors (reflect()).
+      reflection: target(...(this.level ? [1, 1] : half), { depthBuffer: true }),
       bloom: Array.from({ length: 5 }, (_, i) => target(width >> (i + 1), height >> (i + 1))),
     };
   }
   dropTargets() {
     if (!this.targets) return;
-    const { world, occlusion, bloom } = this.targets;
+    const { world, occlusion, reflection, bloom } = this.targets;
     world.depthTexture.dispose();
-    for (const t of [world, ...occlusion, ...bloom]) t.dispose();
+    for (const t of [world, ...occlusion, reflection, ...bloom]) t.dispose();
+    this.light.uReflected.value.x = 0;
     this.targets = null;
   }
   pass(material, target) {
@@ -969,6 +1095,7 @@ export class DetailedWorldRenderer extends ThreeWorldRenderer {
     if (this.prepared) {
       this.dropTargets();
       this.realm.dispose();
+      this.herd.dispose();
       for (const m of [
         ...this.detailMaterials.values(),
         ...Object.values(this.depthMaterials),

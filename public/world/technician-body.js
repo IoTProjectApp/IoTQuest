@@ -4,7 +4,7 @@
 import { clamp, collides, fromWorld, toWorld } from './world-math.js';
 
 export const GRAVITY = 9.81;
-// The garden and house they walk about in (as resolveMove in world-math.js has it).
+// The garden and house (as resolveMove in world-math.js has it), for walking without the town.
 export const HOME_BOUNDS = { minX: -13.44, maxX: 14.08, minZ: -10.4, maxZ: 12.1 };
 // Metres a second at a run, and how quickly they reach it, stop, and turn in the air (m/s²).
 export const TOP_SPEED = 5.3;
@@ -25,6 +25,8 @@ export class TechnicianBody {
     this.vx = this.vz = this.vy = 0;
     this.y = null;
     this.at = null;
+    // How high the ground is that they last stood on.
+    this.footing = null;
     // How hard they last ran into something or came down (m/s), for the picture to show.
     this.hit = this.landed = null;
   }
@@ -48,34 +50,60 @@ export class TechnicianBody {
     this.vx += dvx * part;
     this.vz += dvz * part;
   }
+  // Put somewhere else since (a room was opened, a chat moved them): no speed is carried over.
+  placed(x, z) {
+    if (!this.at || Math.hypot(x - this.at[0], z - this.at[1]) <= 0.02) return;
+    this.vx = this.vz = 0;
+    this.footing = null;
+  }
+  // How high the ground under them is now: ground is the town's (walk-ground.js).
+  stand(ground, x, z) {
+    this.placed(x, z);
+    const from = this.footing === null ? undefined : Math.max(this.footing, this.y ?? 0);
+    this.at = [x, z];
+    return (this.footing = ground.height(x, z, from));
+  }
   // Moves them for dt seconds. wish: the direction asked for ({ x, z }, any length; 0 to stop).
+  // ground: the town to walk about in (walk-ground.js), or instead colliders and bounds alone.
   // Returns where they are now, in the map's units like the player given.
-  steer(player, wish, dt, { colliders = [], bounds, reduced = false }) {
+  steer(player, wish, dt, { ground, colliders = [], bounds = HOME_BOUNDS, reduced = false }) {
     let [x, , z] = toWorld(player);
-    // Put somewhere else since (a room was opened, a chat moved them): no speed is carried over.
-    if (this.at && Math.hypot(x - this.at[0], z - this.at[1]) > 0.02) this.vx = this.vz = 0;
+    this.placed(x, z);
     // Half the change now and half after, so that the distance is the same at any frame rate.
     const from = [this.vx, this.vz];
     this.push(wish, dt, reduced);
     const mx = reduced ? this.vx * dt : ((from[0] + this.vx) / 2) * dt,
       mz = reduced ? this.vz * dt : ((from[1] + this.vz) / 2) * dt,
-      steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / 0.08)),
+      steps = Math.max(1, Math.ceil(Math.hypot(mx, mz) / 0.08));
+    let feet = ground ? Math.max(this.stand(ground, x, z), this.airborne ? this.y : 0) : 0;
+    const taken = ground
+        ? (px, pz) => ground.blocked(px, pz, RADIUS, feet)
+        : (px, pz) => collides(px, pz, colliders, RADIUS),
+      within = ground
+        ? (px, pz) => ground.inside(px, pz)
+        : (px, pz) =>
+            px === clamp(px, bounds.minX, bounds.maxX) &&
+            pz === clamp(pz, bounds.minZ, bounds.maxZ),
       // Someone already inside an obstacle (an upgrade installed where they stand) can walk out.
-      stuck = collides(x, z, colliders, RADIUS);
+      stuck = taken(x, z);
     let hitX = 0,
       hitZ = 0;
     for (let i = 0; i < steps; i++) {
-      let nx = clamp(x + mx / steps, bounds.minX, bounds.maxX),
-        nz = clamp(z + mz / steps, bounds.minZ, bounds.maxZ);
-      if (!stuck) {
-        if (collides(nx, z, colliders, RADIUS)) nx = x;
-        if (collides(nx, nz, colliders, RADIUS)) nz = z;
+      let nx = x + mx / steps,
+        nz = z + mz / steps;
+      if (!ground) {
+        nx = clamp(nx, bounds.minX, bounds.maxX);
+        nz = clamp(nz, bounds.minZ, bounds.maxZ);
       }
+      if (!within(nx, z) || (!stuck && taken(nx, z))) nx = x;
+      if (!within(nx, nz) || (!stuck && taken(nx, nz))) nz = z;
       if (nx === x && mx) hitX = this.vx;
       if (nz === z && mz) hitZ = this.vz;
       x = nx;
       z = nz;
+      if (ground) feet = ground.height(x, z, feet);
     }
+    if (ground) this.footing = feet;
     if (hitX) this.vx = 0;
     if (hitZ) this.vz = 0;
     const blow = Math.hypot(hitX, hitZ);

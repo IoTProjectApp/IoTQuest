@@ -1,6 +1,8 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { LAYERS, TILE_METRES, LAYER } from '../detail-textures.js';
 import { AIR, BUMP, NOISE, SHADOWS, SKY } from '../detail-shaders.js';
+import { WAVES } from '../water-shaders.js';
+import { FALL_SECONDS } from './sculpt.js';
 import { MATTER as M } from './sculpt.js';
 
 // Shaders for the realm: everything sculpt.js makes, the sea of cloud below the cliffs, the mist
@@ -17,6 +19,9 @@ uniform float uTime;
 uniform float uWind;
 #ifdef DEPTH
 uniform mat4 projectionMatrix; uniform mat4 viewMatrix;
+#elif defined(GROUND)
+uniform mat4 uGroundMatrix;
+uniform float uMirror;
 #else
 uniform mat4 uViewProjection;
 uniform float uMirror;
@@ -45,6 +50,8 @@ void main() {
   vWorld = world.xyz; vLocal = position; vNormal = n; vColor = color; vMove = matter.yzw / 255.0;
   #ifdef DEPTH
   gl_Position = projectionMatrix * viewMatrix * world;
+  #elif defined(GROUND)
+  gl_Position = uGroundMatrix * world;
   #else
   gl_Position = uViewProjection * world;
   #endif
@@ -55,6 +62,25 @@ precision highp int;
 out vec4 outColor;
 ${THREE.ShaderChunk.packing}
 void main() { outColor = packDepthToRGBA(gl_FragCoord.z); }`;
+
+// The realm's lawns from above, for grass to grow on: see GROUND_FRAGMENT (detail-shaders.js).
+export const REALM_GROUND = `
+precision highp float;
+precision highp int;
+in vec3 vWorld; in vec3 vLocal; in vec3 vNormal; in vec4 vColor;
+flat in int vKind;
+out vec4 outColor;
+${NOISE}
+void main() {
+  bool lawn = vKind == ${M.moss} && vColor.a < 0.01 && normalize(vNormal).y > 0.72;
+  vec3 colour = pow(vColor.rgb, vec3(2.2)), p = vLocal;
+  float broad = noise2(p.xz * 0.09 + p.y * 0.05), patches = noise2(p.xz * 0.31 + 40.0), small = noise2(p.xz * 1.9);
+  colour *= 0.20 + broad * 0.30 + patches * 0.26;
+  colour = mix(colour, colour * vec3(1.35, 1.1, 0.5), smoothstep(0.45, 0.75, small * 0.6 + patches * 0.4));
+  // Thin where the soil shows through.
+  bool bare = noise2(p.xz * 0.52 + 9.0) > 0.70;
+  outColor = lawn && !bare ? vec4(colour + 0.0005, vWorld.y) : vec4(0.0, 0.0, 0.0, -100.0);
+}`;
 
 export const REALM_FRAGMENT = `
 precision highp float;
@@ -74,6 +100,7 @@ uniform float uSnowCover;
 uniform float uHaze;
 uniform float uFogOffset;
 uniform float uDusk;
+uniform float uWind;
 uniform sampler2DArray uSurfaces;
 const float TILE[${LAYERS}] = float[${LAYERS}](${TILE_METRES.map((v) => v.toFixed(3)).join(',')});
 ${NOISE}
@@ -84,6 +111,7 @@ ${AIR}
 uniform float uShine;
 uniform float uLit;
 vec3 ambient(vec3 n) { return mix(uAmbientGround, uAmbientSky, n.y * 0.5 + 0.5); }
+${WAVES}
 float fbm(vec2 p) { return noise2(p) * 0.5 + noise2(p * 2.1 + 7.0) * 0.28 + noise2(p * 4.4 + 3.0) * 0.22; }
 void main() {
   vec3 colour = pow(vColor.rgb, vec3(2.2));
@@ -125,35 +153,74 @@ void main() {
     outColor = vec4(seenThroughAir(c, V, away * 0.4, max(vWorld.y, -14.0)), vKind == ${M.holo} ? clamp(0.25 + glow * 0.6, 0.0, 0.92) * smoothstep(9.0, 24.0, away) : 1.0);
     return;
   }
-  if (vKind == ${M.fall} || vKind == ${M.stream}) {
-    bool level = vKind == ${M.stream};
-    // Streaks run with the water: down a fall, along a stream.
-    float along = level ? -phase * 64.0 : vWorld.y * 0.42, u = sway, rush = level ? 1.3 : 1.9;
-    float n = noise2(vec2(u * 7.0, along * 0.6 + t * rush)) * 0.45 + noise2(vec2(u * 19.0 + 4.0, along * 1.1 + t * rush * 1.5)) * 0.35 + noise2(vec2(u * 43.0, along * 2.6 + t * rush * 2.0)) * 0.2;
-    float rim = smoothstep(0.0, 0.16, u) * smoothstep(1.0, 0.84, u);
-    float foam = smoothstep(0.5, 0.78, n) + (1.0 - rim) * 0.35 * n;
-    vec3 deep = colour * vec3(0.5, 0.75, 1.0) * (uAmbientSky * 0.5 + uSunLight * 0.06) + colour * glow * 0.24;
-    vec3 white = mix(vec3(0.85, 0.95, 1.0), colour, 0.25) * (uAmbientSky * 1.5 + uSunLight * 0.35 + 0.12) + colour * glow * 0.9;
-    vec3 c = mix(deep, white, clamp(foam, 0.0, 1.0));
-    float a = rim * mix(level ? 0.72 : 0.42, 0.95, foam);
-    if (level) {
-      vec3 R = reflect(-V, normalize(vec3((n - 0.5) * 0.5, 1.0, (0.5 - n) * 0.4)));
-      c += skyColor(vec3(R.x, abs(R.y), R.z)) * (0.05 + 0.6 * pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0));
-    } else a *= 1.0 - smoothstep(0.72, 1.0, phase);
-    outColor = vec4(seenThroughAir(c, V, away, vWorld.y), a);
+  if (vKind == ${M.fall}) {
+    // left: seconds since what is here went over the edge, so everything in the water speeds up on
+    // its way down; down: how much of the fall is above.
+    float u = sway, left = phase * ${FALL_SECONDS}.0, down = warm, blur = away * 0.0011, fine = 1.0 - smoothstep(0.02, 0.10, blur);
+    float own = floor(vNormal.x * 9.0 + vNormal.z * 5.0) * 3.7;
+    float bent = u + 0.05 * sin(left * 2.6 - t * 1.9 + own) * down;
+    float n = falling(bent * 1.05 + own, (left - t) * 1.25, fine);
+    // Slower surges: more water, then less.
+    float surge = noise2(vec2(bent * 2.4 + own, (left - t) * 0.75 + 20.0));
+    float edge = 0.10 + 0.20 * down * noise2(vec2(own, (left - t) * 1.6));
+    float rim = smoothstep(0.0, edge, u) * smoothstep(1.0, 1.0 - edge, u);
+    // A smooth green lip; then white, torn into strands; then little but spray.
+    float broken = smoothstep(0.03, 0.30, left), white = mix(smoothstep(0.62, 0.82, n) * 0.5, smoothstep(0.30, 0.62, n * 0.72 + surge * 0.34), broken);
+    float body = mix(0.80, smoothstep(0.16 + down * 0.20, 0.52 + down * 0.16, n * 0.6 + surge * 0.5), broken);
+    vec3 R = reflect(-V, normalize(N + vec3(n - 0.5, 0.25, surge - 0.5) * 0.9));
+    float shadow = sunShadow(face), behind = pow(max(0.0, dot(-V, uSun)), 4.0);
+    vec3 lit = uAmbientSky * 1.25 + uSunLight * shadow * (0.30 + 0.45 * max(0.0, dot(N, uSun)) + 0.9 * behind);
+    vec3 clear_ = mix(vec3(0.05, 0.13, 0.15), colour * 0.30, 0.35) * lit + skyColor(normalize(vec3(R.x, abs(R.y) + 0.05, R.z))) * (0.10 + 0.55 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0));
+    vec3 foam = mix(vec3(0.80, 0.88, 0.92), colour, 0.10) * lit * (0.62 + 0.55 * n);
+    vec3 c = mix(clear_, foam, white) + colour * glow * uShine * (0.05 + 0.16 * white);
+    float a = rim * body * mix(0.62, 0.94, white) * (1.0 - smoothstep(0.70, 1.0, down));
+    outColor = vec4(seenThroughAir(c, V, away, vWorld.y), clamp(a, 0.0, 1.0));
+    return;
+  }
+  if (vKind == ${M.stream}) {
+    float along = phase * 64.0, u = sway, blur = away * 0.0011 / max(0.12, V.y), deep = 0.55 * 4.0 * u * (1.0 - u);
+    // Quickest in the middle, and streaked with foam where it hurries.
+    float run = along - t * (0.55 + 0.7 * 4.0 * u * (1.0 - u));
+    vec3 w_ = waves(vWorld.xz + vec2(0.0, 0.2) * t, t, 1.3, blur);
+    float n = noise2(vec2(u * 9.0, run * 0.9)) * 0.55 + noise2(vec2(u * 23.0 + 4.0, run * 2.1)) * 0.45;
+    vec2 slope = w_.xy * 0.13 + (vec2(noise2(vec2(u * 9.0 + 0.4, run * 0.9)), noise2(vec2(u * 9.0, run * 0.9 + 0.3))) - noise2(vec2(u * 9.0, run * 0.9))) * 0.22;
+    vec3 n_ = normalize(vec3(-slope.x, 1.0, -slope.y)), T = refract(-V, n_, 0.75), R = reflect(-V, n_);
+    float path = deep / max(0.25, -T.y), shadow = sunShadow(face), sun_in = max(0.0, uSun.y);
+    vec2 at = (vWorld.xz + T.xz * path) * 3.4, cell = floor(at);
+    float stone = noise2(at) * 0.6 + noise2(at * 2.7) * 0.4;
+    vec3 bed = mix(vec3(0.07, 0.06, 0.04), vec3(0.27, 0.25, 0.20), smoothstep(0.3, 0.75, stone)), lost = vec3(1.9, 0.75, 0.70);
+    float net = mix(1.0, gathered(vWorld.xz * 2.0 + T.xz * path, t * 0.8), 0.6 * (1.0 - smoothstep(0.02, 0.09, blur)));
+    vec3 through_it = exp(-lost * path);
+    vec3 c = bed * (uSunLight * shadow * sun_in * net + uAmbientSky) * exp(-lost * deep) * through_it;
+    c += mix(vec3(0.010, 0.060, 0.065), colour * 0.16, 0.35) * (uAmbientSky + uSunLight * shadow * sun_in * 0.5) * (1.0 - through_it) * 1.7;
+    c = mix(c, skyColor(normalize(vec3(R.x, abs(R.y) + 0.02, R.z))), 0.02 + 0.9 * pow(1.0 - clamp(dot(n_, V), 0.0, 1.0), 5.0));
+    c += uSunLight * shadow * pow(max(0.0, dot(R, uSun)), 260.0) * 4.0;
+    float edge_ = min(u, 1.0 - u), lace = noise2(vec2(u * 61.0, run * 7.0)) * 0.6 + noise2(vec2(u * 118.0, run * 15.0)) * 0.4;
+    float foam = smoothstep(0.62, 0.95, n + (lace - 0.5) * 0.5) * 0.75 + smoothstep(0.07, 0.0, edge_ + (n - 0.5) * 0.06) * lace * 0.6;
+    c = mix(c, vec3(0.80, 0.88, 0.92) * (uAmbientSky * 1.1 + uSunLight * shadow * 0.55), clamp(foam, 0.0, 0.85));
+    c += colour * glow * uShine * (0.045 + 0.05 * w_.z);
+    outColor = vec4(seenThroughAir(c, V, away, vWorld.y), smoothstep(0.0, 0.05, edge_) * mix(0.85, 1.0, smoothstep(0.05, 0.3, deep)));
     return;
   }
   if (vKind == ${M.lake}) {
-    // Open water: small waves crossing, the sky in them, and the sun's path.
-    float calm = 1.0 - smoothstep(40.0, 420.0, away);
-    vec2 a = p.xz * 0.55 + vec2(t * 0.32, t * 0.14), b = p.xz * 1.15 - vec2(t * 0.24, -t * 0.3);
-    vec2 slope = vec2(noise2(a + vec2(0.35, 0.0)) - noise2(a - vec2(0.35, 0.0)), noise2(a + vec2(0.0, 0.35)) - noise2(a - vec2(0.0, 0.35))) * 0.30;
-    slope += vec2(noise2(b + vec2(0.3, 0.0)) - noise2(b - vec2(0.3, 0.0)), noise2(b + vec2(0.0, 0.3)) - noise2(b - vec2(0.0, 0.3))) * 0.22;
-    vec3 n = normalize(vec3(slope.x, 1.0, slope.y) * vec3(0.35 + 0.65 * calm, 1.0, 0.35 + 0.65 * calm)), R = reflect(-V, n);
-    float mirror = 0.05 + 0.85 * pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 3.6);
-    vec3 c = colour * (uAmbientSky * 0.75 + uSunLight * 0.14) + skyColor(vec3(R.x, abs(R.y) + 0.02, R.z)) * mirror;
-    c += uSunLight * pow(max(0.0, dot(R, uSun)), 220.0) * 5.0;
-    outColor = vec4(seenThroughAir(c, V, away, 0.0), 0.96);
+    // Open water: long waves and short crossing, calmer and rougher patches, the sky in them all,
+    // and the sun's path.
+    float blur = away * 0.0011 / max(0.05, V.y), patchy = 0.55 + 0.9 * noise2(p.xz * 0.02 + t * 0.01);
+    vec3 w_ = waves(p.xz + vec2(0.3, 0.15) * t, t, 7.0, blur), v_ = waves(p.zx * 1.0 + 31.0, t * 1.2, 1.6, blur);
+    vec2 slope = (w_.xy * 0.16 + v_.xy * 0.08) * patchy * (0.8 + 0.5 * uWind);
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y)), R = reflect(-V, n);
+    // Waves too far away to see still tilt the water, so it never quite becomes a mirror.
+    float unseen = smoothstep(0.3, 4.0, blur), nv = clamp(dot(n, V) + 0.10 * unseen, 0.0, 1.0), mirror = 0.02 + 0.98 * pow(1.0 - nv, 5.0), shadow = sunShadow(face);
+    vec3 body = mix(colour * 0.55, vec3(0.012, 0.055, 0.075), 0.5) * (uAmbientSky * 1.1 + uSunLight * shadow * 0.30);
+    // Light through the crests.
+    body += vec3(0.02, 0.10, 0.10) * smoothstep(0.1, 1.2, w_.z) * (uAmbientSky + uSunLight * shadow * 0.4) * (1.0 - unseen);
+    vec3 c = mix(body, skyColor(normalize(vec3(R.x, abs(R.y) + 0.03 + 0.12 * unseen, R.z))), mirror);
+    float sharp = mix(420.0, 40.0, unseen);
+    c += uSunLight * shadow * pow(max(0.0, dot(R, uSun)), sharp) * mix(9.0, 0.9, unseen);
+    // White horses, when it blows.
+    float crest = smoothstep(1.25, 1.75, w_.z + 0.5 * noise2(p.xz * 1.9 + t * 0.4)) * smoothstep(0.35, 1.1, uWind) * (1.0 - unseen);
+    c = mix(c, vec3(0.80, 0.86, 0.90) * (uAmbientSky + uSunLight * shadow * 0.6), crest * 0.7);
+    outColor = vec4(seenThroughAir(c, V, away, 0.0), 0.97);
     return;
   }
   if (vKind == ${M.lava}) {
@@ -258,17 +325,21 @@ void main() {
       vec3 rows = mix(vec3(0.16, 0.085, 0.045) * (0.7 + tone * 0.4), colour * (0.8 + small * 0.7), smoothstep(0.28, 0.5, row));
       colour = mix(colour, mix(rows, colour * 0.72 + vec3(0.03, 0.017, 0.01), smoothstep(150.0, 420.0, away)), glow);
     }
-    // Specks of small flowers.
-    vec2 cell = floor(p.xz * 5.0);
-    float speck = step(0.955, hash2(cell)) * (1.0 - smoothstep(0.25, 0.42, length(fract(p.xz * 5.0) - 0.5))) * (1.0 - smoothstep(30.0, 90.0, away));
-    colour = mix(colour, hash2(cell + 9.0) > 0.5 ? vec3(0.42, 0.18, 0.75) : vec3(0.75, 0.70, 0.95), speck * step(0.5, patches + 0.1) * smoothstep(-12.0, -3.0, vWorld.y));
+    // Daisies and small violets, each with its petals and its yellow eye.
+    vec2 cell = floor(p.xz * 7.0), off = fract(p.xz * 7.0) - 0.5 - (vec2(hash2(cell + 2.0), hash2(cell + 6.0)) - 0.5) * 0.36;
+    float r = length(off), violet = step(0.5, hash2(cell + 9.0)), petals = violet > 0.5 ? 2.5 : 5.5;
+    float near = 1.0 - smoothstep(12.0, 40.0, away), out_to = 0.27 * (0.62 + 0.38 * mix(1.0, abs(cos(atan(off.y, off.x) * petals + hash2(cell) * 6.0)), near));
+    float speck = step(0.955, hash2(cell)) * (1.0 - smoothstep(out_to - 0.04, out_to + 0.02, r)) * (1.0 - smoothstep(30.0, 90.0, away));
+    vec3 bloom = mix(vec3(0.80, 0.80, 0.82), vec3(0.36, 0.16, 0.66), violet) * (0.72 + 1.3 * r);
+    bloom = mix(vec3(0.85, 0.52, 0.05), bloom, mix(1.0, smoothstep(0.06, 0.085, r), near));
+    colour = mix(colour, bloom, speck * step(0.5, patches + 0.1) * smoothstep(-12.0, -3.0, vWorld.y));
     roughness = 0.95; through = 0.08;
   } else if (vKind == ${M.bark}) {
     colour *= 0.45 + tone * 0.55;
     float mossy = smoothstep(0.25, 0.75, face.y + (small - 0.5) * 0.9) * smoothstep(0.3, 0.6, broad + 0.15);
     colour = mix(colour, vec3(0.10, 0.14, 0.03) * (0.7 + small * 0.7), mossy * 0.85);
     roughness = 0.9;
-  } else if (vKind == ${M.leaf}) { through = 0.5; roughness = 0.55; shine += colour * glow * 1.4; }
+  } else if (vKind == ${M.leaf}) { colour *= 0.82 + 0.36 * small; through = 0.55; roughness = 0.42; shine += colour * glow * 1.4; }
   else if (vKind == ${M.petal}) {
     through = 0.35; roughness = 0.6;
     shine += colour * glow * (1.7 + 1.4 * uDusk) * (0.82 + 0.18 * sin(t * 1.4 + phase * 6.28));
@@ -405,6 +476,82 @@ void main() {
   float n = noise2(p + vec2(uTime * 0.05, 0.0)) * 0.55 + noise2(p * 2.3 - vec2(uTime * 0.06, 0.0)) * 0.3 + noise2(p * 5.0) * 0.15;
   float a = smoothstep(0.22, 0.72, n * (1.0 - r * r) * 1.5) * (1.0 - r) * vFade;
   outColor = vec4(uMist * (0.72 + vAt.y * 0.22 + n * 0.4) + uSunLight * 0.05, a * 0.72);
+}`;
+
+// Spray at the foot of the falls: puffs that leave the water, spread, drift and thin out, and drops
+// thrown clear of it. aFall: where it lands and how wide it is; aRun: the way it runs, how far it
+// drops, and a random number.
+export const SPRAY_VERTEX = `
+precision highp float;
+precision highp int;
+in vec3 position;
+in vec4 aFall;
+in vec4 aRun;
+uniform mat4 uViewProjection;
+uniform vec3 uEye;
+uniform float uTime;
+uniform float uWind;
+uniform float uPixel;
+out vec2 vAt;
+out vec3 vWorld;
+out vec2 vLife;
+out float vDrop;
+${NOISE}
+void main() {
+  float a = aRun.w, b = hash2(vec2(a * 91.0, 3.0)), c = hash2(vec2(a * 57.0, 8.0)), w = aFall.w, tall = min(aRun.z, 60.0);
+  vec2 run = aRun.xy, side = vec2(run.y, -run.x);
+  vDrop = step(0.62, b);
+  vec3 at; float size;
+  if (vDrop < 0.5) {
+    float lasts = 2.2 + 2.4 * c + tall * 0.03, k = fract(uTime / lasts + a * 7.0);
+    // Most of it from the foot, some from all down the torn part of the fall.
+    float from = (1.0 - sqrt(c)) * tall * 0.55 * step(8.0, tall);
+    at = aFall.xyz + vec3(0.0, from, 0.0);
+    at.xz += side * (a - 0.5) * w * 1.2 + run * (0.15 + 0.5 * k) * w * (0.5 + b);
+    at.y += (0.55 * k - 0.2 * step(0.1, from) * k * tall * 0.3) * (0.5 + min(w, 6.0) * 0.3);
+    at.xz += vec2(0.8, 0.6) * uWind * k * lasts * 0.35;
+    size = w * (0.22 + 0.60 * sqrt(k)) * (0.6 + 0.6 * b);
+    vLife = vec2(smoothstep(0.0, 0.15, k) * (1.0 - k) * (1.0 - k), a * 40.0);
+    vec3 to = normalize(uEye - at), x = normalize(vec3(to.z, 0.0, -to.x)), y = cross(to, x);
+    vWorld = at + x * position.x * size + y * position.y * size * 0.85;
+  } else {
+    float up = (1.2 + 2.6 * c) * min(1.5, sqrt(tall / 4.0)), lasts = 2.0 * up / 9.8 + 0.25, s = fract(uTime / lasts + a * 13.0) * lasts;
+    vec2 way = run * (0.4 + 1.3 * b) + side * (c - 0.5) * 1.6;
+    at = aFall.xyz + vec3(way.x * s, up * s - 4.9 * s * s, way.y * s);
+    at.xz += side * (a - 0.5) * w * 1.1;
+    vec3 going = vec3(way.x, up - 9.8 * s, way.y), to = uEye - at;
+    float wide = max(0.010 + 0.012 * c, uPixel * length(to) * 0.6), long_ = max(wide, length(going) * 0.012);
+    vWorld = at + normalize(cross(going, to)) * position.x * wide + normalize(going) * position.y * long_;
+    vLife = vec2(min(1.0, 0.018 / wide) * 0.8, 0.0);
+  }
+  vAt = position.xy;
+  gl_Position = uViewProjection * vec4(vWorld, 1.0);
+}`;
+export const SPRAY_FRAGMENT = `
+precision highp float;
+precision highp int;
+in vec2 vAt; in vec3 vWorld; in vec2 vLife; in float vDrop;
+out vec4 outColor;
+uniform vec3 uSunLight;
+uniform vec3 uAmbientSky;
+uniform vec3 uEye;
+uniform float uTime;
+${NOISE}
+${SKY}
+void main() {
+  float r = dot(vAt, vAt);
+  if (r > 1.0) discard;
+  vec3 V = normalize(uEye - vWorld);
+  float behind = pow(max(0.0, dot(-V, uSun)), 5.0), a;
+  if (vDrop > 0.5) a = (1.0 - r) * vLife.x;
+  else {
+    vec2 p = vAt * 1.3 + vLife.y;
+    float n = noise2(p + vec2(0.0, uTime * 0.25)) * 0.6 + noise2(p * 2.7 - vec2(uTime * 0.2, 0.0)) * 0.4;
+    a = smoothstep(0.15, 0.75, n * (1.0 - r) * 1.5) * (1.0 - r) * vLife.x * 0.62;
+    // Not in the viewer's face.
+    a *= smoothstep(1.0, 5.0, distance(uEye, vWorld));
+  }
+  outColor = vec4(vec3(0.86, 0.92, 0.96) * (uAmbientSky * 1.25 + uSunLight * (0.30 + 1.2 * behind)), a);
 }`;
 
 // White birds gliding in wide circles. aBird: the circle's middle and radius.

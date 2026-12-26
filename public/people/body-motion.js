@@ -86,15 +86,20 @@ export class Carriage {
 
 // Feet that hold their place while someone stands, however the body above them turns or is moved,
 // and are lifted over to where they should be, one at a time, once that is too far off. Walking,
-// the animation places them.
+// the animation places them, and a foot that is down stays where its toes came down until it is
+// lifted again, whatever the body does over it meanwhile.
 const STEP_TIME = 0.27,
   STEP_LIFT = 0.075,
   TOO_FAR = 0.12,
-  TOO_TURNED = 0.42;
+  TOO_TURNED = 0.42,
+  // As far as a foot that is down is kept from where the animation has it, and as far turned.
+  GIVE = 0.17,
+  GIVE_TURNED = 0.6;
 export class Feet {
   constructor() {
     this.feet = [0, 1].map(() => ({
       held: null,
+      plant: null,
       stepping: 0,
       dx: 0,
       dz: 0,
@@ -103,8 +108,9 @@ export class Feet {
     this.stillFor = 0;
   }
   // places: where the animation has each foot ({ x, z }); angle: which way the person faces.
-  // Returns, for each, how far from there it really is: { dx, dz, lift, turn }.
-  update(places, angle, moving, dt) {
+  // toes: where it has the balls of the feet, and planted: which of them are down (both only for
+  // someone walking). Returns, for each, how far from there it really is: { dx, dz, lift, turn }.
+  update(places, angle, moving, dt, { toes, planted } = {}) {
     this.stillFor = moving ? 0 : this.stillFor + dt;
     const hold = this.stillFor > 0.22;
     return this.feet.map((foot, i) => {
@@ -112,15 +118,18 @@ export class Feet {
         other = this.feet[1 - i];
       let lift = 0;
       if (!hold) {
-        // Off again: from where it stood into the animation's step.
-        const fade = Math.exp(-dt * 11);
         foot.held = null;
         foot.stepping = 0;
+        if (moving && planted?.[i] && toes) return this.plant(foot, goal, toes[i], angle);
+        // Off again: from where it stood into the animation's step.
+        const fade = Math.exp(-dt * 11);
+        foot.plant = null;
         foot.dx *= fade;
         foot.dz *= fade;
         foot.dturn *= fade;
         return { dx: foot.dx, dz: foot.dz, lift, turn: foot.dturn };
       }
+      foot.plant = null;
       foot.held ??= {
         x: goal.x + foot.dx,
         z: goal.z + foot.dz,
@@ -150,6 +159,41 @@ export class Feet {
       foot.dturn = nearest(foot.held.angle - angle);
       return { dx: foot.dx, dz: foot.dz, lift, turn: foot.dturn };
     });
+  }
+  // A foot that is down while its owner walks: its toes stay where they are, and the rest of it
+  // rolls over them as the animation has it.
+  plant(foot, heel, toe, angle) {
+    const back = [heel.x - toe.x, heel.z - toe.z],
+      turned = (by) => [
+        back[0] * Math.cos(by) - back[1] * Math.sin(by),
+        back[0] * Math.sin(by) + back[1] * Math.cos(by),
+      ];
+    if (!foot.plant) {
+      const [x, z] = turned(foot.dturn);
+      foot.plant = {
+        x: heel.x + foot.dx - x,
+        z: heel.z + foot.dz - z,
+        angle: angle + foot.dturn,
+      };
+    }
+    const { plant } = foot;
+    let dx = plant.x - toe.x,
+      dz = plant.z - toe.z;
+    const off = Math.hypot(dx, dz);
+    // Dragged along once the leg can no longer reach.
+    if (off > GIVE) {
+      dx *= GIVE / off;
+      dz *= GIVE / off;
+      plant.x = toe.x + dx;
+      plant.z = toe.z + dz;
+    }
+    const by = Math.max(-GIVE_TURNED, Math.min(GIVE_TURNED, nearest(plant.angle - angle))),
+      [x, z] = turned(by);
+    plant.angle = angle + by;
+    foot.dturn = by;
+    foot.dx = dx + x - back[0];
+    foot.dz = dz + z - back[1];
+    return { dx: foot.dx, dz: foot.dz, lift: 0, turn: by };
   }
 }
 

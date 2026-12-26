@@ -1,3 +1,5 @@
+import { closeHouse, updateHouse } from './house-front.js';
+import { setTreesBack, settleFurniture } from './settle-furniture.js';
 import { openBuildings } from './open-roofs.js';
 import { prepareWorldMaterials, worldSunlight } from './world-materials.js';
 import { WebGLWorldRenderer, color } from './world-renderer-webgl.js';
@@ -9,13 +11,18 @@ import { drivewayHeight } from './home-driveway.js';
 import { isHousehold } from '../people/section-residents.js';
 import { isWoman } from '../people/people-cast.js';
 import { castingFor, wornBy } from '../people/townsfolk.js';
-import { GivingWay, HOME_BOUNDS, TechnicianBody } from './technician-body.js';
+import { GivingWay, TechnicianBody } from './technician-body.js';
+import { WalkGround } from './walk-ground.js';
 import { scatterLoose } from './loose-spots.js';
 import { knownModel } from '../people/character-models.js';
-import { CLIPS, walkTime } from '../people/character-clips.js';
+import { CLIPS } from '../people/character-clips.js';
 import { settingsFor, dressed, knownClip } from '../people/character-settings.js';
 import { Reactions, conditionsFrom } from '../people/character-reactions.js';
 import { strideScale } from '../people/character-appearance.js';
+import { legsOf } from '../people/character-models.js';
+import { Gait } from '../people/gait.js';
+import { hash, standing } from '../people/liveliness.js';
+import { Company, faceOf } from '../people/company.js';
 import { technicianLook } from '../people/character-outfits.js';
 import { addDeviceDetails } from './device-objects.js';
 import { catalogueLamps } from '../quests/catalogue-devices.js';
@@ -50,6 +57,8 @@ import { updateAnimals } from './animals.js';
 import { updateFarm } from './farm-assets.js';
 // Where the camera stands to see the landmark from its forecourt.
 const LANDMARK_VIEW = { pitch: -0.06, yaw: 0.12, distance: 22 };
+// How the technician is first seen on arriving somewhere: from the garden, with the house beyond.
+const ARRIVAL = { pitch: 0.36, yaw: -0.9, distance: 9 };
 // Signal and indicator lamps glow in their own colour.
 const LAMP_COLOURS = {
   red: '#e8604c',
@@ -65,6 +74,8 @@ const LAMP_COLOURS = {
 };
 // Re-exported for the tests and tools that import them from here.
 export { frustumTest, isSoftwareRenderer } from './world-renderer-webgl.js';
+// Whether a point is on the home's own property.
+const atHome = (x, z) => Math.abs(x) < 15 && Math.abs(z) < 13.4;
 // How far off (metres) people turn their heads to the technician.
 const NOTICE = 4.6;
 // A destination's world: built by code, with the town around it and the hand-placed changes saved by
@@ -74,13 +85,35 @@ export function buildWorldModel(id) {
   model.cityId = id || 'legacy';
   addCommunityWorld(model, locationById(id));
   // People added in the Character Editor (data/people.js) join after the hand-placed changes.
-  return addOwnPeople(applyWorldLayout(model, id || 'legacy'), id || 'legacy');
+  applyWorldLayout(model, id || 'legacy');
+  setTreesBack(model);
+  settleFurniture(model);
+  closeHouse(model);
+  return addOwnPeople(model, id || 'legacy');
 }
-// A walk clip stepped by the distance walked, so feet keep pace with the ground; a clip that is
-// not a walk (set in the Character Editor) plays as a loop instead.
-function stepped(name, distance, loop) {
-  return CLIPS[name]?.stride ? { name, time: walkTime(name, distance) } : loop(name);
+// Which way of walking someone has: a clip set in the Character Editor, or one of two, always the
+// same for the same person.
+const walkOf = (key, woman, set) =>
+  set.walk
+    ? knownClip(set.walk)
+    : (woman ? 'FemaleWalk' : 'Walking') + (hash(key) % 5 < 2 ? 'Easy' : '');
+// How long someone's legs are against the clips'.
+const legsFor = (look) => legsOf(look.model) * strideScale(look.appearance);
+// Someone's clips as they move (gait.js): stepping at the pace they go, blended into standing as
+// they stop. A walk set in the Character Editor that has no stride plays as a loop instead.
+function movingClips(gait, still, loop, { walk, run }, moved, dt, legs) {
+  if (!CLIPS[walk]?.stride) {
+    const { pace } = gait.update(moved, dt, { walk: 'Walking', legs });
+    return { pace, reach: 1, clips: blend([{ ...loop(walk), weight: 1 }], still, pace) };
+  }
+  const { clips, pace, reach, planted } = gait.update(moved, dt, { walk, run, legs });
+  return { pace, reach, planted, clips: blend(clips, still, pace) };
 }
+const blend = (moving, still, pace) =>
+  [
+    ...moving.map((c) => ({ ...c, weight: c.weight * pace })),
+    { ...still, weight: 1 - pace },
+  ].filter((c) => c.weight > 0.001);
 // Most simulated seconds one frame advances the community; 360× at 60 fps is about 6 s.
 const MAX_SIM_STEP = 10;
 // How often the game's clock moves on (TICK_MS in game.js), in milliseconds.
@@ -104,6 +137,8 @@ export class World3D {
     // The technician's own weight and speed, and the people they walk into.
     this.body = new TechnicianBody();
     this.givingWay = new GivingWay();
+    // Who is talking with whom.
+    this.company = new Company();
     this.setLoose();
     prepareWorldMaterials(this.model);
     this.yaw = 0.32;
@@ -330,6 +365,12 @@ export class World3D {
     return COURT.y + 0.8 + Math.max(0, this.distance - 7) * 0.19 * up;
   }
   setView(view, focus, zoom = 1) {
+    // The low view on arriving is only for there: rooms and buildings are seen from the usual side.
+    if (this.arrived) {
+      this.arrived = false;
+      this.yaw = 0.32;
+      this.pitch = this.communityPitch;
+    }
     const arriving = view === 'detail' && !!focus?.[3]?.landmark,
       leaving = this.atLandmark && !arriving;
     if (view !== 'landscape') this.realmSeen = null;
@@ -454,6 +495,27 @@ export class World3D {
     this.overview = false;
     if (value) this.distance = 11;
   }
+  // Arriving somewhere: close beside the technician (at player, in map units), where the people, the
+  // garden and the furniture can be seen. The World view shows the whole town.
+  arrive(player) {
+    this.setView('world', null);
+    this.setFollow(true);
+    this.communityView = false;
+    this.distance = ARRIVAL.distance;
+    this.pitch = ARRIVAL.pitch;
+    this.yaw = this.model.mirrored ? -ARRIVAL.yaw : ARRIVAL.yaw;
+    this.arrived = true;
+    const [x, , z] = toWorld(player);
+    this.target = [x, 0.65, z];
+    this.snapCamera();
+  }
+  // The zoom buttons while following the technician: nearer or further, still beside them. False
+  // when they are not being followed, or when there is no further to go.
+  zoomFollowing(closer) {
+    if (!this.follow || (!closer && this.distance >= 40)) return false;
+    this.distance = clamp(this.distance * (closer ? 0.8 : 1.25), 5, 55);
+    return true;
+  }
   findMoon() {
     const moon = this.model.sky?.ephemeris?.moon;
     if (!moon || moon.altitude <= 0) return false;
@@ -489,13 +551,107 @@ export class World3D {
   }
   returnToProperty() {
     this.indoorArea = null;
+    this.asBuilt = false;
   }
+  // Goes to work in a building or at a spot in the town, which is shown as it is built.
   focusCommunityArea(name) {
     this.indoorArea = name;
+    this.asBuilt = true;
+  }
+  // Works where the technician walked in, and stops when they walk out again. What they see stays
+  // the way round it was.
+  workIn(name) {
+    this.indoorArea = name;
+  }
+  leaveArea() {
+    this.indoorArea = null;
+  }
+  // Whether they are still in the room they are working in, or only just out of it.
+  stillIn(player) {
+    const b = this.nativeAreaBounds(),
+      [x, , z] = toWorld(player),
+      by = 0.6;
+    return !b || (x > b.minX - by && x < b.maxX + by && z > b.minZ - by && z < b.maxZ + by);
+  }
+  // Whether they can be seen, clear of the picture's edges.
+  inPicture(player) {
+    if (!this.matrix) return true;
+    const [x, , z] = toWorld(player),
+      at = this.project([x, (this.body.footing || 0) + 1, z]);
+    return (
+      at.visible &&
+      at.x > this.width * 0.08 &&
+      at.x < this.width * 0.92 &&
+      at.y > this.height * 0.12 &&
+      at.y < this.height * 0.86
+    );
+  }
+  // The camera goes along with them, as it was turned.
+  walkAlong() {
+    const { distance } = this;
+    this.communityView = false;
+    if (this.atLandmark) {
+      this.atLandmark = false;
+      this.pitch = Math.max(0.3, this.pitch);
+    }
+    this.setFollow(true);
+    this.distance = clamp(distance, 7, 14);
+    this.arrived = false;
+  }
+  // Whether the picture is the mirror image of the world as it is built, as some homes are shown.
+  // The town's overview and its buildings close up never are.
+  get mirrored() {
+    return !!this.model.mirrored && !this.communityView && !this.asBuilt;
   }
   nativeAreaBounds() {
     const room = this.model.rooms.find((r) => r[0] === this.indoorArea && r[3]?.community);
     return room ? communityRoomBounds(room) : null;
+  }
+  atHome(player) {
+    const [x, , z] = toWorld(player);
+    return atHome(x, z);
+  }
+  // The room or area of the town the technician is standing in, the smallest where one is inside
+  // another; null in the street and at home.
+  placeAt(player, margin = 0) {
+    const [x, , z] = toWorld(player);
+    let place = null,
+      least = Infinity;
+    for (const room of this.model.rooms) {
+      if (!room[3]?.community) continue;
+      const b = communityRoomBounds(room),
+        size = (b.maxX - b.minX) * (b.maxZ - b.minZ),
+        by = room[0] === this.indoorArea ? margin : 0;
+      if (x < b.minX - by || x > b.maxX + by || z < b.minZ - by || z > b.maxZ + by) continue;
+      if (size < least) {
+        place = room[0];
+        least = size;
+      }
+    }
+    return place;
+  }
+  // What the place the technician stands in is called: the room, or the building or ground of the
+  // town around it. Null in the street and at home.
+  placeName(player) {
+    const { origin, sim } = this.model.community || {},
+      [x, , z] = toWorld(player);
+    return (
+      this.placeAt(player) ||
+      sim?.map.buildings.find(
+        (b) =>
+          !['home', 'roads'].includes(b.type) &&
+          Math.abs(x - origin.x - b.x) < b.w / 2 &&
+          Math.abs(z - origin.z - b.z) < b.d / 2,
+      )?.name ||
+      null
+    );
+  }
+  // The town as somewhere to walk about in (walk-ground.js), read again when something solid has
+  // been put down or taken away.
+  get ground() {
+    if (this.terrain?.model !== this.model) this.terrain = new WalkGround(this.model);
+    else if (this.terrain.stale) this.terrain.read();
+    return this.terrain;
   }
   // How high the floor is at a point: rooms, ramps and the landmark's bridge.
   floorAt(x, z) {
@@ -518,8 +674,7 @@ export class World3D {
   // 'right' as seen on screen; none to let them come to a stop). Returns where they are then.
   steer(player, ways, dt, { reduced = false } = {}) {
     const on = (way) => (ways.includes(way) ? 1 : 0),
-      // Community buildings are drawn unflipped, both in the overview and close up.
-      mirrored = !!this.model.mirrored && !this.communityView && !this.indoorArea,
+      { mirrored } = this,
       ahead = on('down') - on('up'),
       aside = (on('right') - on('left')) * (mirrored ? -1 : 1),
       yaw = mirrored ? -this.yaw : this.yaw;
@@ -530,11 +685,7 @@ export class World3D {
         z: Math.cos(yaw) * ahead - Math.sin(yaw) * aside,
       },
       dt,
-      {
-        colliders: this.model.colliders,
-        bounds: this.nativeAreaBounds?.() || HOME_BOUNDS,
-        reduced,
-      },
+      { ground: this.ground, reduced },
     );
   }
   // Whether they are still on the move, whatever keys are held.
@@ -544,19 +695,29 @@ export class World3D {
   jump() {
     return this.body.jump();
   }
+  // One step of `amount` map units, without weight.
   move(player, dir, amount) {
-    const roomBounds = this.nativeAreaBounds?.(),
-      // Community buildings are drawn unflipped, both in the overview and close up.
-      mirrored = !!this.model.mirrored && !this.communityView && !this.indoorArea,
+    const { mirrored } = this,
       screenDir = mirrored ? (dir === 'left' ? 'right' : dir === 'right' ? 'left' : dir) : dir,
-      screenYaw = mirrored ? -this.yaw : this.yaw;
-    if (roomBounds)
-      return resolveMove(player, screenDir, amount, screenYaw, this.model.colliders, roomBounds);
-    if (!mirrored) return resolveMove(player, dir, amount, this.yaw, this.model.colliders);
-    return resolveMove(player, screenDir, amount, screenYaw, this.model.colliders);
+      [x, , z] = toWorld(player),
+      bounds = this.nativeAreaBounds?.() || (atHome(x, z) ? undefined : this.ground?.bounds[0]);
+    return resolveMove(
+      player,
+      screenDir,
+      amount,
+      mirrored ? -this.yaw : this.yaw,
+      this.model.colliders,
+      bounds,
+    );
   }
+  // The nearest place to stand to a point: in the room being worked in, at home, or anywhere in town.
   findFree(player) {
-    return findFree(player, this.model.colliders, this.nativeAreaBounds() || undefined);
+    const bounds = this.nativeAreaBounds() || undefined,
+      [x, , z] = toWorld(player),
+      at = bounds || atHome(x, z) ? findFree(player, this.model.colliders, bounds) : player,
+      [ax, , az] = toWorld(at),
+      free = this.ground.free(ax, az, 0.23, bounds);
+    return !free ? { x: 48, y: 77 } : free[0] === ax && free[1] === az ? at : fromWorld(...free);
   }
   // The building under a click: a ray from the camera through the clicked pixel is tested against
   // each building's solid box and the nearest hit wins. Works at any zoom and at the screen edges,
@@ -782,13 +943,16 @@ export class World3D {
       this.heading +=
         Math.atan2(Math.sin(off), Math.cos(off)) * (alive ? 1 - Math.exp(-realDt * 13) : 1);
     }
-    const height = this.body.rise(this.floorAt(p[0], p[2]), realDt, moved, !alive),
+    const height = this.body.rise(this.body.stand(this.ground, p[0], p[2]), realDt, moved, !alive),
       who = { x: p[0], y: height, z: p[2], r: 0.27, vx: 0, vz: 0 };
     if (alive && moved < 1) {
       who.vx = this.lastPlayer ? (p[0] - this.lastPlayer[0]) / realDt : 0;
       who.vz = this.lastPlayer ? (p[2] - this.lastPlayer[2]) / realDt : 0;
     }
     this.who = who;
+    // Drivers see them on the road (community-sim.js), the next time the traffic moves on.
+    const town = this.model.community;
+    town.sim.technician = { x: p[0] - town.origin.x, z: p[2] - town.origin.z };
     const { hit, landed } = this.body.events();
     this.lastPlayer = [...p];
     const motion = env.motion && !reduced;
@@ -998,6 +1162,13 @@ export class World3D {
         vehicle.z + this.model.community.origin.z < 17,
     );
     if (passage || vehiclePassage) gate = Math.max(gate, Math.PI / 2); // Walking residents can open the existing entrance gate.
+    // The technician pushes it open as they come up to it.
+    const { gateCollider } = this.model.dynamic,
+      atGate = Math.abs(p[0] - gateCollider.x) < 2 && Math.abs(p[2] - gateCollider.z) < 2.1;
+    this.gatePushed = reduced
+      ? +atGate
+      : clamp((this.gatePushed || 0) + (atGate ? 3.4 : -1.6) * realDt, 0, 1);
+    gate = Math.max(gate, (this.gatePushed ** 2 * (3 - 2 * this.gatePushed) * Math.PI) / 2);
     const target = state.devices.some((d) => d.id === 'led' && (outputs[d.pin] || 0) > 0);
     for (const lamp of this.model.lamps) {
       lamp.color = target ? '#ffe4a0' : '#c9bf9c';
@@ -1031,7 +1202,7 @@ export class World3D {
     this.openRoofs =
       roofsShown || !sim || !this.renderer.detailed || this.communityView || !this.eye
         ? null
-        : openBuildings(sim.map.buildings, origin, this.eye, this.focus);
+        : openBuildings(sim.map.buildings, origin, this.eye, this.focus, p);
     for (const roof of this.model.roofs || []) {
       if (this.openRoofs && roof.over === undefined)
         roof.over = sim.map.buildings.find(
@@ -1040,7 +1211,9 @@ export class World3D {
             Math.abs(roof.pos[2] - b.z - origin.z) < b.d / 2 + 0.5,
         );
       const shut = roofsShown || (roof.over && this.openRoofs && !this.openRoofs.has(roof.over));
-      roof.opacity = shut ? 1 : (roof.cutawayOpacity ?? (roof.community ? 0 : 0.17));
+      // The detailed look leaves nothing of an open roof; the plainer ones leave a ghost of the home's.
+      const gone = roof.community || this.renderer.detailed;
+      roof.opacity = shut ? 1 : (roof.cutawayOpacity ?? (gone ? 0 : 0.17));
     }
     if (this.model.pondWater) this.model.pondWater.pos[1] = 0.17 + ((env.pond ?? 60) / 100) * 0.2;
     for (const item of this.model.windObjects || []) {
@@ -1104,7 +1277,8 @@ export class World3D {
       const lit = daylight < 0.35;
       pane.color = lit ? '#ffd98a' : '#8abec5';
       pane.emission = lit ? 0.75 : 0;
-      pane.opacity = lit ? 0.95 : 0.68;
+      // The house front's own windows go with it while the rooms are open.
+      pane.opacity = pane.facadePane && !pane.opacity ? 0 : lit ? 0.95 : 0.68;
     }
     if (this.model.wetSurface) {
       // Snow lies as a light covering; otherwise wet ground darkens slightly.
@@ -1172,7 +1346,13 @@ export class World3D {
         vehicle.z + this.model.community.origin.z > garageDoor.pos[2] - 5 &&
         vehicle.z + this.model.community.origin.z < garageDoor.pos[2] + 5,
     );
-    garageDoor.pos[1] = (env.door || garageVehicle ? 2.2 : 0.38) + garageFloor - 0.23;
+    const lifted = !!(env.door || garageVehicle);
+    garageDoor.pos[1] = (lifted ? 2.2 : 0.38) + garageFloor - 0.23;
+    updateHouse(
+      this.model,
+      [[p[0], p[2]], ...this.model.actors.filter((a) => a.id !== 'player').map((a) => [a.x, a.z])],
+      { lifted, dt: realDt, still: reduced },
+    );
   }
   // Who plays someone, what they wear and how they look: as they are cast (townsfolk.js), with
   // whatever the Character Editor has set for them laid over it.
@@ -1249,10 +1429,6 @@ export class World3D {
         };
     const moved = entry.lastAt ? Math.hypot(at.x - entry.lastAt[0], at.z - entry.lastAt[1]) : 0;
     entry.lastAt = [at.x, at.z];
-    entry.walked = (entry.walked || 0) + Math.min(moved, 3.5 * dt);
-    const speed = dt > 0 && moved < 1 ? moved / dt : 0;
-    entry.pace =
-      (entry.pace || 0) + (Math.min(1, speed / 1.5) - (entry.pace || 0)) * Math.min(1, dt * 6);
     // Hand-set clips, clip speed, model and clothes from the Character Editor (character-settings.js).
     const set = settingsFor(key),
       look = this.lookOf(key, '', set, { woman, child: !!entry.child });
@@ -1260,30 +1436,39 @@ export class World3D {
       name = knownClip(name);
       return { name, time: reduced ? 0 : (t * set.rate + key.length) % CLIPS[name].duration };
     };
-    const still =
-        set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still || 'Idle'),
+    const own = set.idle ?? (typeof entry.still === 'function' ? entry.still() : entry.still),
+      // Stood with nothing to do: easing from one way of standing into another.
+      still =
+        !own || own === 'Idle'
+          ? reduced
+            ? loop('Idle')
+            : standing(key, t * set.rate, key.startsWith('bus:') ? 'waiting' : 'easy')
+          : loop(own),
       activity = set.activity ?? entry.clip,
-      walk = set.walk ? knownClip(set.walk) : woman ? 'FemaleWalk' : 'Walking',
+      walk = walkOf(key, woman, set),
       // Stood or walking, with their feet on the floor: someone who can be walked into.
       physical = !activity && !entry.onTheSpot && !entry.hipsAt && !entry.follows;
     let bump = null;
     if (physical && this.step && this.who && Math.abs(at.y - this.who.y) < 1)
       ({ x: at.x, z: at.z, bump } = this.makeWay(key, at.x, at.z));
-    let clips;
-    if (reduced) clips = [{ ...loop(activity && !entry.place ? 'Idle' : still), weight: 1 }];
+    entry.gait ??= new Gait();
+    let clips,
+      reach = 1,
+      pace = 0,
+      planted;
+    if (reduced) clips = [{ ...(activity && !entry.place ? loop('Idle') : still), weight: 1 }];
     else if (activity) clips = [{ ...loop(activity), weight: 1 }];
-    else if (entry.onTheSpot) clips = [{ ...stepped(walk, t * 0.9, loop), weight: 1 }];
-    else {
-      const moving = set.walk ? walk : entry.moving || walk,
-        pace = entry.pace < 0.05 ? 0 : entry.pace;
-      clips = pace
-        ? [
-            // A taller person's longer stride: their feet keep pace with the ground.
-            { ...stepped(moving, entry.walked / strideScale(look.appearance), loop), weight: pace },
-            { ...loop(still), weight: 1 - pace },
-          ]
-        : [{ ...loop(still), weight: 1 }];
-    }
+    // On a machine they walk at its pace.
+    else
+      ({ clips, reach, pace, planted } = movingClips(
+        entry.gait,
+        still,
+        loop,
+        { walk, run: entry.moving === 'Jogging' && !set.walk ? 'Jogging' : null },
+        entry.onTheSpot ? 0.9 * dt : moved < 1 ? Math.min(moved, 7 * dt) : 0,
+        dt,
+        legsFor(look),
+      ));
     return {
       key,
       model: look.model,
@@ -1293,6 +1478,9 @@ export class World3D {
       clips,
       standIn,
       physical,
+      reach,
+      planted,
+      settled: physical && pace < 0.05 && (!own || own === 'Idle' || own === 'Talking'),
       ...(bump && { knock: [bump.x, bump.z] }),
       ...(entry.child && { child: true, scale: entry.child }),
       ...(entry.follows && { follow: person }),
@@ -1307,42 +1495,53 @@ export class World3D {
     actor.lastAt = [x, z];
     const technician = actor.id === 'player',
       set = settingsFor(actor.id);
-    // A jump (a visit, a new routine spot) is not walking.
-    const speed = dt > 0 && moved < 1 ? moved / dt : 0;
-    // Feet keep pace with the ground: residents up to a brisk walk (or as fast as their set speed),
-    // the technician (who jogs) up to a run.
-    actor.going = (actor.going || 0) + (speed - (actor.going || 0)) * Math.min(1, dt * 8);
-    // Running, they take longer strides, not only quicker ones.
-    const reach = technician ? 1 + 0.6 * clamp((actor.going - 1.9) / 3, 0, 1) : 1;
-    actor.walked =
-      (actor.walked || 0) + Math.min(moved, (technician ? 6 : 1.6 * set.speed) * dt) / reach;
-    actor.pace = (actor.pace || 0) + (Math.min(1, speed) - (actor.pace || 0)) * Math.min(1, dt * 6);
     const name = actor.name || names[actor.id] || actor.id,
       woman = technician ? state.appearance === '👩🏽‍🔧' : isWoman(actor.id, name),
       look = this.lookOf(actor.id, name, set, { technician: technician && state.appearance }),
-      walk = set.walk
-        ? knownClip(set.walk)
-        : technician
-          ? 'Jogging'
-          : woman
-            ? 'FemaleWalk'
-            : 'Walking',
-      // Someone in conversation talks with their hands; reduced motion holds everyone still. A
-      // hand-set activity replaces standing and walking alike.
-      // A routine's stop plays its own clip.
-      gesture =
-        state.talkingNpc === actor.id
-          ? 'Talking'
-          : knownClip(actor.routineClip || set.activity || set.idle || 'Idle'),
+      walk = walkOf(actor.id, woman, set),
       loop = (name) => ({
         name,
         time: state.reduced ? 0 : (t * set.rate) % CLIPS[name].duration,
       }),
-      idle = loop(gesture),
-      pace =
-        actor.pace < 0.05 || state.reduced || (set.activity && !actor.routineWalking)
-          ? 0
-          : actor.pace;
+      // Someone in conversation talks with their hands while it is their turn, and nods while it is
+      // not; reduced motion holds everyone still.
+      inChat = technician ? !!state.talkingNpc : state.talkingNpc === actor.id,
+      speaking =
+        inChat &&
+        (state.speaking === undefined
+          ? !technician
+          : state.speaking === (technician ? 'player' : 'npc')),
+      // A routine's stop plays its own clip; a hand-set activity replaces standing and walking alike.
+      own = actor.routineClip || set.activity || set.idle,
+      idle = inChat
+        ? loop(
+            speaking
+              ? technician
+                ? 'TalkingAsk'
+                : 'Talking'
+              : state.speaking
+                ? 'Listening'
+                : 'Idle',
+          )
+        : own
+          ? loop(knownClip(own))
+          : state.reduced
+            ? loop('Idle')
+            : standing(actor.id, t * set.rate, technician ? 'laden' : 'easy');
+    actor.gait ??= new Gait();
+    // Feet keep pace with the ground: residents up to a brisk walk (or as fast as their set speed),
+    // the technician up to a run. A jump (a visit, a new routine spot) is not walking.
+    const moving = movingClips(
+        actor.gait,
+        idle,
+        loop,
+        { walk, run: technician && !set.walk ? 'Jogging' : null },
+        moved < 1 ? Math.min(moved, (technician ? 6 : 1.6 * set.speed) * dt) : 0,
+        dt,
+        legsFor(look) * (technician ? 1.15 : 1),
+      ),
+      stays = state.reduced || (set.activity && !actor.routineWalking),
+      pace = stays ? 0 : moving.pace;
     return {
       key: actor.id,
       model: look.model,
@@ -1358,21 +1557,20 @@ export class World3D {
       dress: technician ? state.appearance : undefined,
       appearance: look.appearance,
       physical: !set.activity,
-      reach,
+      reach: moving.reach,
+      planted: moving.planted,
+      settled: !set.activity && !actor.routineClip && !inChat && pace < 0.05,
+      mood: { speaking },
       z,
       // Actors face (sin, cos) of their heading; characters face (cos, sin) of their angle.
       angle: Math.atan2(Math.cos(heading), Math.sin(heading)),
-      clips: pace
-        ? [
-            { ...stepped(walk, actor.walked / strideScale(look.appearance), loop), weight: pace },
-            { ...idle, weight: 1 - pace },
-          ]
-        : [{ ...idle, weight: 1 }],
+      clips: stays ? [{ ...idle, weight: 1 }] : moving.clips,
       standIn: actor.parts,
     };
   }
   // Plays someone's reaction to a trigger (see character-reactions.js): 'chat', 'thanks', 'fail'.
   reactTo(id, trigger) {
+    this.company.feel(id, trigger, this.visualClock);
     return this.reactions.fire(id, trigger, this.visualClock);
   }
   // Lays this frame's reactions over the characters: to the technician coming near, to the
@@ -1383,22 +1581,25 @@ export class World3D {
     const technician = characters.find((c) => c.key === 'player'),
       player = technician ? { x: technician.x, z: technician.z } : null,
       conditions = conditionsFrom(state.env);
+    this.company.gather(characters, this.visualClock, this.step || 0, state.talkingNpc);
     for (const character of characters)
       this.reactions.apply(character, this.visualClock, { player, conditions });
     if (technician) this.notice(characters, technician, state);
   }
-  // Heads turn: people look at the technician when they come by, and the technician at whoever
-  // they are talking to or standing by, and otherwise, once they have stood a moment, at their
-  // tablet.
+  // Heads turn: people look at the technician when they come by (and are glad to see them), and the
+  // technician at whoever they are talking to or standing by, and otherwise, once they have stood a
+  // moment, at their tablet.
   notice(characters, technician, state) {
-    const face = (c) => [c.x, c.y + 1.58 * (c.scale || 1), c.z];
+    const face = faceOf;
     let nearest = null,
       near = 2.6;
     for (const c of characters) {
       if (c === technician || !c.physical) continue;
       const d = Math.hypot(c.x - technician.x, c.z - technician.z);
       if (d > NOTICE || Math.abs(c.y - technician.y) > 1.5) continue;
-      c.look = face(technician);
+      // Deep in talk with each other, they look round only for someone right beside them.
+      if (!c.company || d < 1.5) c.look = face(technician);
+      c.mood = { warm: 0.55, ...this.company.mood(c.key, this.visualClock), ...c.mood };
       if (d < near || c.key === state.talkingNpc) {
         nearest = c;
         near = c.key === state.talkingNpc ? 0 : d;
@@ -1407,8 +1608,10 @@ export class World3D {
     this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.step || 0);
     // Walking and standing they have their tablet up; running, or talking with their hands, not.
     technician.holds = this.body.speed < 2.2 && !this.body.airborne && !state.talkingNpc;
-    if (nearest) technician.look = face(nearest);
-    else if (this.stood > 1.2) technician.reads = true;
+    if (nearest) {
+      technician.look = face(nearest);
+      technician.mood = { warm: 0.4, ...technician.mood };
+    } else if (this.stood > 1.2) technician.reads = true;
   }
   // Works out what this frame shows (camera, sun, fog, the nearest lamps and shadow casters) and
   // has the renderer draw it.
@@ -1424,6 +1627,35 @@ export class World3D {
       this.shownClockMs = now - behind + Math.min(behind, dt * 1000 * Math.max(1, speed) * pace);
     }
     return this.shownClockMs;
+  }
+  // Keeps the technician in sight behind a wall while the camera follows them: how much steeper it
+  // looks, and the pieces that are faded because it would have to look too steeply over them.
+  seePast(player, ease) {
+    let pitch = this.pitch,
+      through = new Set();
+    if (this.follow && !this.atLandmark && !this.indoorArea && this.model.community) {
+      const [x, , z] = toWorld(player),
+        side = this.mirrored ? -1 : 1;
+      ({ pitch, through } = this.ground.lookOver(
+        [x, (this.body.footing || 0) + 0.9, z],
+        [Math.sin(this.yaw) * side, Math.cos(this.yaw)],
+        this.pitch,
+        this.currentDistance,
+      ));
+    }
+    this.lift = ease(this.lift || 0, pitch - this.pitch);
+    this.faded ??= new Map();
+    for (const mesh of through)
+      if (!this.faded.has(mesh)) this.faded.set(mesh, { full: mesh.opacity, left: 1 });
+    for (const [mesh, fade] of this.faded) {
+      fade.left = ease(fade.left, through.has(mesh) ? 0.12 : 1);
+      if (fade.left < 1) mesh.opacity = (fade.full ?? 1) * fade.left;
+      else {
+        if (fade.full === undefined) delete mesh.opacity;
+        else mesh.opacity = fade.full;
+        this.faded.delete(mesh);
+      }
+    }
   }
   render(t, dt, s = this.getState()) {
     this.animate(s, t, dt);
@@ -1442,7 +1674,9 @@ export class World3D {
     this.height = height;
     if (this.follow) {
       const p = toWorld(s.player),
-        floor = this.atLandmark ? this.model.floorHeight(p[0], p[2]) : 0;
+        floor = this.atLandmark
+          ? this.model.floorHeight(p[0], p[2])
+          : Math.max(0, (this.body.footing || 0) - 0.3);
       this.target = [p[0], 0.65 + floor, p[2]];
     } else if (this.atLandmark) this.target[1] = this.landmarkGaze();
     const smooth = s.reduced ? 1 : 1 - Math.exp(-dt * 7);
@@ -1457,8 +1691,10 @@ export class World3D {
     this.currentDistance = ease(this.currentDistance, fittedDistance);
     // Mirrored homes are drawn through a left-right flip after the view transform: the camera
     // orbits the flipped scene as usual while the model, animations and game logic stay as built.
+    this.seePast(s.player, ease);
     const r = this.currentDistance,
-      mirrored = !!this.model.mirrored && !this.communityView && !this.indoorArea,
+      pitch = this.pitch + (this.skyView ? 0 : this.lift),
+      { mirrored } = this,
       flip = (p) => (mirrored ? [-p[0], p[1], p[2]] : p),
       ground = toWorld(s.player),
       target = this.skyView
@@ -1471,9 +1707,9 @@ export class World3D {
       viewEye = this.skyView
         ? [flip(ground)[0], (this.model.floorHeight?.(ground[0], ground[2]) || 0) + 1.7, ground[2]]
         : [
-            target[0] + Math.sin(this.yaw) * Math.cos(this.pitch) * r,
-            target[1] + Math.sin(this.pitch) * r,
-            target[2] + Math.cos(this.yaw) * Math.cos(this.pitch) * r,
+            target[0] + Math.sin(this.yaw) * Math.cos(pitch) * r,
+            target[1] + Math.sin(pitch) * r,
+            target[2] + Math.cos(this.yaw) * Math.cos(pitch) * r,
           ],
       // The camera position in model space, for fog and transparency sorting.
       eye = flip(viewEye);
@@ -1577,9 +1813,14 @@ export class World3D {
       rain: clamp(s.env.rain || 0, 0, 100),
       snow: weatherEffects(s.env).snow,
       clock: this.visualClock,
+      // The date and the place it is seen from, for the clocks on the walls.
+      when: this.skyContext,
       // For bodies with weight (three-body.js): the seconds since the last frame, and the floor.
       step: this.step,
-      ground: (x, z) => this.floorAt(x, z),
+      ground: (x, z, key) =>
+        key === 'player'
+          ? this.ground.height(x, z, this.body.footing ?? undefined)
+          : this.floorAt(x, z),
       storm: Math.max((s.env.rain || 0) / 60, ((s.env.cloud || 0) - 80) / 40),
       // For the realm it builds around the town (realm/).
       world: this.model,
@@ -1589,7 +1830,7 @@ export class World3D {
       // What the technician's program is doing with the landmark, and how high its forecourt is
       // when that is what the camera looks at.
       landmark: this.model.landmark?.now,
-      floor: this.atLandmark ? COURT.y : 0,
+      floor: this.atLandmark ? COURT.y : this.follow ? this.currentTarget[1] - 0.65 : 0,
       // Looking at the sky is through the technician's own eyes, so their body is left out.
       objects: this.skyView
         ? this.model.objects.filter((o) => o.actor !== 'player')

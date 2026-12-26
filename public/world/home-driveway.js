@@ -44,6 +44,9 @@ export function buildHomeDriveway(model) {
         mesh.size[0] < 0.6
       )
         mesh.pos[0] = nextX;
+  // The garden path to the gate runs where the driveway does now.
+  for (let i = model.objects.length - 1; i >= 0; i--)
+    if (model.objects[i].editGroup === 'garden/path#1') model.objects.splice(i, 1);
   const floor = model.floorHeight?.(car.x, -1.1) ?? 0.23;
   const height = (z) => 0.16 + Math.max(0, floor - 0.16) * Math.max(0, Math.min(1, (8 - z) / 9));
   for (let i = 2; i < route.length; i++) {

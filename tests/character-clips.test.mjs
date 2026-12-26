@@ -87,6 +87,10 @@ test('a walk is fitted to the skeleton, in centimetres, in place, with its strid
   const hips = [...fit.clip.tracks[0].values].map((v) => Math.round(v * 1000) / 1000);
   assert.deepEqual(hips, [0, 95, 0, 0, 93, 0, 0, 95, 0]);
   assert.deepEqual(clipEntry('Strut', fit), { file: 'clip-Strut.glb', duration: 2, stride: 1.2 });
+  // Made on a taller body, it is brought down to the game's, steps and all.
+  const tall = fitClip(source(), BONES, { name: 'Strut', kind: 'walk', hips: 1.0 });
+  assert.ok(Math.abs(tall.clip.tracks[0].values[1] - 95 * 0.927) < 0.01);
+  assert.ok(Math.abs(tall.stride - 1.2 * 0.927) < 0.002);
   // The source is left as it was.
   assert.equal(source().tracks[0].name, 'mixamorig:Hips.position');
 });

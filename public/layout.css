@@ -307,6 +307,24 @@
     gap: 8px;
   }
 }
+/* A world too narrow for its controls in one row: the camera bar keeps to the left, with the place's
+   name over it, and the arrows go above the minimap. (Phones have their own arrangement below.) */
+@media (min-width: 601px) and (max-width: 1360px) {
+  .camera-bar {
+    left: 16px;
+    transform: none;
+  }
+  .camera-bar button:has(span) .icon {
+    display: none;
+  }
+  .map-location {
+    bottom: 64px;
+  }
+  .dpad {
+    right: 16px;
+    bottom: 96px;
+  }
+}
 @media (max-width: 850px) {
   .travel-layout,
   .play-layout {

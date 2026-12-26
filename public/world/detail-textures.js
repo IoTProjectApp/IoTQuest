@@ -73,10 +73,19 @@ vec2 cells(vec2 p, float period) {
   return vec2(best, id);
 }
 float boardGrain(vec2 p, float seed) {
-  float warp = noise(vec2(p.x * 3.0, p.y * 5.0) + seed * 37.0, vec2(3.0, 64.0));
-  float rings = 0.5 + 0.5 * sin((p.y * 9.0 + warp * 2.2 + seed * 5.0) * 6.2832);
-  float fibre = noise(vec2(p.x * 10.0, p.y * 190.0) + seed * 11.0, vec2(10.0, 190.0));
-  return rings * 0.45 + fibre * 0.55;
+  // Growth lines wander along the plank, crowding together here and spreading out there.
+  float shift = seed * 37.0;
+  float wander = noise(vec2(p.x * 2.0, p.y * 3.0) + shift, vec2(2.0, 3.0)) - 0.5;
+  float drift = noise(vec2(p.x * 5.0, p.y * 7.0) + shift, vec2(5.0, 7.0)) - 0.5;
+  float y = p.y + wander * 0.16 + drift * 0.035;
+  float broad = noise(vec2(p.x * 2.0, y * 13.0) + shift, vec2(2.0, 13.0));
+  float lines = noise(vec2(p.x * 3.0, y * 44.0) + shift, vec2(3.0, 44.0));
+  float fine = noise(vec2(p.x * 5.0, y * 118.0) + shift, vec2(5.0, 118.0));
+  float fibre = noise(vec2(p.x * 16.0, y * 236.0) + shift, vec2(16.0, 236.0));
+  // Short dark pores lie along the grain.
+  float pores = smoothstep(0.74, 0.92, noise(vec2(p.x * 26.0, y * 190.0) + shift, vec2(26.0, 190.0)));
+  float g = broad * 0.34 + lines * 0.34 + fine * 0.2 + fibre * 0.12;
+  return clamp(smoothstep(0.22, 0.74, g) - pores * 0.3, 0.0, 1.0);
 }
 // x: height in metres, y: shade (1 = unchanged), z: mask
 vec3 surface(vec2 uv) {

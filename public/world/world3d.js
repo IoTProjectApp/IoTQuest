@@ -14,14 +14,14 @@ import { castingFor, wornBy } from '../people/townsfolk.js';
 import { GivingWay, TechnicianBody } from './technician-body.js';
 import { WalkGround } from './walk-ground.js';
 import { scatterLoose } from './loose-spots.js';
-import { knownModel } from '../people/character-models.js';
+import { isWomansBody, knownModel } from '../people/character-models.js';
 import { CLIPS } from '../people/character-clips.js';
 import { settingsFor, dressed, knownClip } from '../people/character-settings.js';
 import { Reactions, conditionsFrom } from '../people/character-reactions.js';
 import { strideScale } from '../people/character-appearance.js';
 import { legsOf } from '../people/character-models.js';
 import { Gait } from '../people/gait.js';
-import { hash, standing } from '../people/liveliness.js';
+import { hash, standing, STOOD } from '../people/liveliness.js';
 import { Company, faceOf } from '../people/company.js';
 import { technicianLook } from '../people/character-outfits.js';
 import { bodyOf, buildDevice, mountDevices } from './device-objects.js';
@@ -1560,8 +1560,9 @@ export class World3D {
     const technician = actor.id === 'player',
       set = settingsFor(actor.id);
     const name = actor.name || names[actor.id] || actor.id,
-      woman = technician ? state.appearance === '👩🏽‍🔧' : isWoman(actor.id, name),
       look = this.lookOf(actor.id, name, set, { technician: technician && state.appearance }),
+      // The technician walks as whoever plays them does.
+      woman = technician ? isWomansBody(look.model) : isWoman(actor.id, name),
       walk = walkOf(actor.id, woman, set),
       loop = (name) => ({
         name,
@@ -1670,12 +1671,13 @@ export class World3D {
       }
     }
     this.stood = this.body.speed > 0.1 ? 0 : (this.stood || 0) + (this.step || 0);
-    // Walking and standing they have their tablet up; running, or talking with their hands, not.
-    technician.holds = this.body.speed < 2.2 && !this.body.airborne && !state.talkingNpc;
+    // Once they have stood a moment they bring their tablet up. Under way, or talking, they have it
+    // at their side.
+    technician.holds = this.stood > STOOD && !this.body.airborne && !state.talkingNpc;
     if (nearest) {
       technician.look = face(nearest);
       technician.mood = { warm: 0.4, ...technician.mood };
-    } else if (this.stood > 1.2) technician.reads = true;
+    } else if (this.stood > STOOD + 0.4) technician.reads = true;
   }
   // Works out what this frame shows (camera, sun, fog, the nearest lamps and shadow casters) and
   // has the renderer draw it.

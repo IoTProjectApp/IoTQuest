@@ -360,8 +360,8 @@ export class Outfits {
     group.position.set(at.x - Math.sign(at.x || 1) * 0.035, at.y, at.z);
     return group;
   }
-  // A tablet held in the left hand by its edge, its lit screen (a graph of readings) turned to the
-  // front and out when the arm hangs down.
+  // A tablet for the left hand, its lit screen showing graphs of readings. (three-hands.js lays it
+  // in the hand; until then it lies beside it.)
   tablet(color, wrist) {
     const group = new THREE.Group(),
       at = wrist.getWorldPosition(new THREE.Vector3());
@@ -372,9 +372,7 @@ export class Outfits {
       ),
     );
     const screen = new THREE.Mesh(
-      this.once('tablet-screen', () =>
-        new THREE.PlaneGeometry(0.17, 0.245).rotateX(-Math.PI / 2).rotateY(Math.PI / 2),
-      ),
+      this.once('tablet-screen', () => new THREE.PlaneGeometry(0.245, 0.17).rotateX(-Math.PI / 2)),
       this.once(`tablet|${color}`, () => screenMaterial(color)),
     );
     screen.position.y = 0.0075;
@@ -740,21 +738,22 @@ export class Outfits {
 // A lit screen: bars, a line of readings and a row of figures.
 function screenMaterial(color) {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 184;
+  canvas.width = 184;
+  canvas.height = 128;
   const c = canvas.getContext('2d');
   c.fillStyle = '#06202c';
-  c.fillRect(0, 0, 128, 184);
+  c.fillRect(0, 0, 184, 128);
   c.fillStyle = c.strokeStyle = color;
+  c.fillRect(10, 8, 52, 6);
+  // A line of readings on the left, bars on the right.
   c.globalAlpha = 0.35;
-  for (let y = 24; y < 100; y += 15) c.fillRect(10, y, 108, 1);
+  for (let y = 26; y < 120; y += 18) c.fillRect(10, y, 98, 1);
   c.globalAlpha = 1;
   c.lineWidth = 4;
   c.beginPath();
-  [78, 60, 68, 44, 52, 34, 40, 26].forEach((y, i) => c.lineTo(10 + i * 15.4, y));
+  [92, 74, 82, 56, 64, 44, 50, 34].forEach((y, i) => c.lineTo(12 + i * 13.4, y));
   c.stroke();
-  [30, 44, 22, 52, 38, 58, 47].forEach((h, i) => c.fillRect(12 + i * 15.4, 172 - h, 9, h));
-  c.fillRect(10, 8, 46, 6);
+  [44, 66, 34, 78, 58].forEach((h, i) => c.fillRect(120 + i * 11.5, 116 - h, 7, h));
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.userData.outfit = true;

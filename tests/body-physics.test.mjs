@@ -7,6 +7,7 @@ import {
   HOME_BOUNDS,
   TechnicianBody,
   TOP_SPEED,
+  WALK_SPEED,
 } from '../public/world/technician-body.js';
 import { KINDS, LooseThings, rotationOf, turned } from '../public/world/loose-things.js';
 import { Carriage, Feet, Swing, bentLeg } from '../public/people/body-motion.js';
@@ -26,12 +27,14 @@ function walk(body, from, wish, seconds, options = open, dt = FRAME) {
   return player;
 }
 
-test('the technician gathers speed, runs at the pace they always did, and takes a moment to stop', () => {
+test('the technician sets off at a walk, breaks into a run, and takes a moment to stop', () => {
   const body = new TechnicianBody();
   let player = body.steer(fromWorld(-5, 0), AHEAD, FRAME, open);
   assert.ok(body.speed > 0 && body.speed < TOP_SPEED / 4, 'not at full speed at once');
+  player = walk(body, player, AHEAD, 0.4);
+  assert.ok(Math.abs(body.speed - WALK_SPEED) < 0.01, 'walking at first');
   player = walk(body, player, AHEAD, 0.6);
-  assert.ok(Math.abs(body.speed - TOP_SPEED) < 0.01);
+  assert.ok(Math.abs(body.speed - TOP_SPEED) < 0.01, 'then as fast as they go');
   const [x] = toWorld(player);
   player = walk(body, player, STOP, 0.6);
   const slid = toWorld(player)[0] - x;
@@ -371,12 +374,43 @@ test('the technician kicks the football in the game, and nothing lying about sto
   world.communityView = false;
   // The camera behind them, so that "up" is towards the ball.
   world.yaw = -Math.PI / 2;
-  for (let i = 0; i < 45; i++) {
+  for (let i = 0; i < 70; i++) {
     state.player = world.steer(state.player, ['up'], FRAME);
     step();
   }
   assert.ok(toWorld(state.player)[0] > from[0], 'they ran on past it');
   assert.ok(Math.hypot(ball.p[0] - from[0], ball.p[2] - from[2]) > 0.5, 'and it flew');
+});
+
+test('the technician walks as their own body does, and has the tablet up only once they stand', () => {
+  for (const [appearance, walk] of [
+    ['🧑‍🔧', /^FemaleWalk/],
+    ['👩🏽‍🔧', /^FemaleWalk/],
+    ['👨🏻‍🔧', /^Walking/],
+  ]) {
+    const { world, state, step } = play('legacy', { appearance }),
+      technician = () => step().characters.find((c) => c.key === 'player');
+    step(3);
+    world.communityView = false;
+    const seen = new Set();
+    for (let i = 0; i < 24; i++) {
+      state.player = world.steer(state.player, ['up'], FRAME);
+      const now = technician();
+      assert.ok(!now.holds && !now.reads, 'down on the way');
+      for (const { name } of now.clips) if (/Walk/.test(name)) seen.add(name);
+    }
+    assert.ok(seen.size && [...seen].every((name) => walk.test(name)), [...seen].join());
+    for (let i = 0; i < 20; i++) state.player = world.steer(state.player, [], FRAME);
+    assert.ok(!technician().holds, 'not the moment they stop');
+    step(90);
+    assert.ok(technician().holds, 'up once they stand');
+    state.talkingNpc = 'Maya';
+    assert.ok(!technician().holds, 'and down to talk');
+  }
+  // With reduced motion it stays at their side: nothing springs up and down.
+  const still = play('legacy', { reduced: true });
+  still.step(90);
+  assert.ok(!still.step().characters.find((c) => c.key === 'player').holds);
 });
 
 test('a jump, reduced motion and a pause', () => {

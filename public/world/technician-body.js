@@ -8,6 +8,11 @@ export const GRAVITY = 9.81;
 export const HOME_BOUNDS = { minX: -13.44, maxX: 14.08, minZ: -10.4, maxZ: 12.1 };
 // Metres a second at a run, and how quickly they reach it, stop, and turn in the air (m/s²).
 export const TOP_SPEED = 5.3;
+// They set off at a walk, and break into a run if they keep going: how fast they walk, for how many
+// seconds, and how quickly the walk becomes a run (m/s²).
+export const WALK_SPEED = 1.9;
+const WALKS = 0.45,
+  RUN_UP = 8;
 const PUSH = 17,
   BRAKE = 23,
   AIR = 5,
@@ -23,6 +28,8 @@ export class TechnicianBody {
   // Standing still, wherever they next are.
   reset() {
     this.vx = this.vz = this.vy = 0;
+    // How long they have been on their way (seconds).
+    this.under = 0;
     this.y = null;
     this.at = null;
     // How high the ground is that they last stood on.
@@ -38,8 +45,12 @@ export class TechnicianBody {
   }
   // Brings them up to speed the way they want to go, or to a stop: dt seconds of it.
   push(wish, dt, reduced = false, top = TOP_SPEED) {
-    const l = Math.hypot(wish.x, wish.z),
-      goal = l > 0.001 ? [(wish.x / l) * top, (wish.z / l) * top] : [0, 0],
+    const l = Math.hypot(wish.x, wish.z);
+    this.under = l > 0.001 ? this.under + dt : 0;
+    const pace = reduced
+        ? top
+        : Math.min(top, WALK_SPEED + Math.max(0, this.under - WALKS) * RUN_UP),
+      goal = l > 0.001 ? [(wish.x / l) * pace, (wish.z / l) * pace] : [0, 0],
       dvx = goal[0] - this.vx,
       dvz = goal[1] - this.vz,
       change = Math.hypot(dvx, dvz),

@@ -11,9 +11,9 @@ import { Runtime } from './sim/runtime.js';
 import { validate } from './quests/missions.js';
 import { programReading } from './sim/signals.js';
 import { settingsFor, dressed } from './people/character-settings.js';
-import { knownModel, legsOf } from './people/character-models.js';
+import { isWomansBody, knownModel, legsOf } from './people/character-models.js';
 import { Gait } from './people/gait.js';
-import { standing } from './people/liveliness.js';
+import { standing, STOOD } from './people/liveliness.js';
 import { wornBy } from './people/townsfolk.js';
 import { technicianLook } from './people/character-outfits.js';
 import { TechnicianBody } from './world/technician-body.js';
@@ -252,8 +252,8 @@ function play() {
       airborne: body.airborne,
       reach,
       planted,
-      holds: body.speed < 2.2 && !body.airborne,
-      reads: player.stood > 1.2,
+      holds: player.stood > STOOD && !body.airborne,
+      reads: player.stood > STOOD + 0.4,
       ...(hit && { knock: [-hit.x * 0.75, -hit.z * 0.75] }),
       ...(landed > 0.8 && { landed }),
       angle: Math.atan2(Math.cos(player.heading), Math.sin(player.heading)),
@@ -383,10 +383,9 @@ function play() {
     const off = player.going - player.heading;
     player.heading +=
       Math.atan2(Math.sin(off), Math.cos(off)) * (still.matches ? 1 : 1 - Math.exp(-dt * 13));
-    // Longer strides the faster they go, as `reach` has it.
     // Walking, then jogging, as fast as they go (people/gait.js).
     player.step = (player.gait ??= new Gait()).update(moved, dt, {
-      walk: 'Walking',
+      walk: isWomansBody(technicianModel) ? 'FemaleWalk' : 'Walking',
       run: 'Jogging',
       legs: legsOf(technicianModel) * 1.15,
     });

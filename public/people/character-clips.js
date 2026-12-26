@@ -21,7 +21,7 @@ const BUILT_IN = {
   IdleLook: { duration: 6.967 },
   IdleShift: { duration: 9.3 },
   IdleArms: { duration: 4.833 },
-  Waiting: { duration: 5.767 },
+  Waiting: { duration: 3.6 },
   Talking: { duration: 10.167 },
   TalkingAsk: { duration: 4 },
   Listening: { duration: 5.333 },

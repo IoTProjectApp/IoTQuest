@@ -10,9 +10,12 @@ import { Carriage, Feet, Swing, Bounce, bentLeg, nearest, spring } from './body-
 // taking a figure's pose), and may have: knock ([x, z] in m/s: something ran into them just now),
 // landed (m/s: they came down just now), airborne, reach (how much longer, or below 1 shorter, their
 // steps are than the clip's), planted ([left, right]: which feet are down as they walk), look ([x, y, z]: what they look at), holds (their tablet, if they have one, is held up in
-// front of them) and reads (and they are looking at it).
+// front of them: three-hands.js) and reads (and they are looking at it).
 
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0),
+  ACROSS = new THREE.Vector3(1, 0, 0),
+  // How far someone with a toolbox leans over to the other side (radians).
+  LADEN = 0.035;
 const vec = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -43,7 +46,7 @@ export class BodyPhysics {
           { x: 0, v: 0 },
           { x: 0, v: 0 },
         ],
-        held: { x: 0, v: 0 },
+        looks: { x: 0, v: 0 },
       });
     // Not drawn for a while: what they were doing then has nothing to do with now.
     if (state.knock) me.carriage.knock(state.knock, state.angle);
@@ -75,8 +78,16 @@ export class BodyPhysics {
       );
     }
     this.legs(person, state, me, now, { dt, ground, ahead, left });
-    const tablet = this.tablet(person, state, me, dt, ahead, left);
-    this.gaze(person, tablet && state.reads ? { ...state, look: tablet } : state, me, dt, left);
+    if (person.carry) {
+      // They lean a little away from the weight.
+      const away = new THREE.Quaternion().setFromAxisAngle(ahead, -LADEN);
+      this.turnBy(rig.bone(person, 'Spine'), away);
+      this.turnBy(rig.bone(person, 'Neck'), away.invert());
+    }
+    const tablet = rig.hands.apply(person, state, { dt, speed: now.speed, arms: now.arms });
+    // What they look at: their tablet while they read it.
+    person.looksAt = tablet && state.reads ? tablet : state.look;
+    this.gaze(person, { ...state, look: person.looksAt }, me, dt);
     this.gear(person, me, dt);
   }
   // Puts both feet on the ground there really is, holds them where they stand, and lengthens the
@@ -168,156 +179,58 @@ export class BodyPhysics {
       s.foot.updateMatrixWorld(true);
     });
   }
-  // Their tablet, brought up in front of the chest on the flat of the left hand, or let down to the
-  // side again. Returns where it is while it is up.
-  tablet(person, state, me, dt, ahead, left) {
-    const { rig } = this;
-    person.tablet ??= person.root.getObjectByName('tablet') || false;
-    if (!person.tablet) return null;
-    if (dt > 0) spring(me.held, state.holds ? 1 : 0, dt, 7, 0.9);
-    const up = clamp(me.held.x, 0, 1),
-      tablet = person.tablet;
-    person.tabletRest ??= { at: tablet.position.clone(), turn: tablet.quaternion.clone() };
-    tablet.position.copy(person.tabletRest.at);
-    tablet.quaternion.copy(person.tabletRest.turn);
-    if (up < 0.01) return null;
-    const [arm, fore, hand, finger, index, little] = [
-      'LeftArm',
-      'LeftForeArm',
-      'LeftHand',
-      'LeftHandMiddle1',
-      'LeftHandIndex1',
-      'LeftHandPinky1',
-    ].map((name) => rig.bone(person, name));
-    if (!arm || !fore || !hand || !finger || !index || !little) return null;
-    const shoulder = rig.place(arm),
-      elbow = rig.place(fore),
-      wrist = rig.place(hand),
-      upper = shoulder.distanceTo(elbow),
-      lower = elbow.distanceTo(wrist),
-      size = (upper + lower) / 0.53,
-      goal = shoulder
-        .clone()
-        .addScaledVector(ahead, 0.27 * size)
-        .addScaledVector(UP, -0.19 * size)
-        .addScaledVector(left, 0.015 * size),
-      // The elbow hangs, a little out from the side.
-      hint = shoulder
-        .clone()
-        .addScaledVector(UP, -0.4)
-        .addScaledVector(left, 0.12)
-        .addScaledVector(ahead, -0.08),
-      at = wrist.clone().lerp(goal, up),
-      bend = elbow.clone().lerp(hint, up),
-      [joint, end] = bentLeg(shoulder.toArray(), bend.toArray(), at.toArray(), upper, lower).map(
-        vec,
-      ),
-      hung = rig.turn(hand);
-    rig.aim(arm, fore, joint.clone().sub(shoulder).normalize());
-    rig.aim(fore, hand, end.sub(rig.place(fore)).normalize());
-    // The palm under it: worked out from where the fingers start.
-    const now = rig.place(hand),
-      along = rig.place(finger).sub(now).normalize(),
-      across = rig.place(index).sub(rig.place(little)).normalize(),
-      palm = new THREE.Vector3().crossVectors(along, across).normalize(),
-      facing = new THREE.Vector3()
-        .addScaledVector(UP, 0.66)
-        .addScaledVector(ahead, -0.75)
-        .normalize(),
-      reach = new THREE.Vector3()
-        .addScaledVector(left, -0.86)
-        .addScaledVector(ahead, 0.5)
-        .addScaledVector(facing, 0),
-      basis = (y, x) => {
-        const yy = y.clone().normalize(),
-          xx = x.clone().addScaledVector(yy, -x.dot(yy)).normalize();
-        return new THREE.Matrix4().makeBasis(xx, yy, new THREE.Vector3().crossVectors(xx, yy));
-      },
-      flat = new THREE.Quaternion()
-        .setFromRotationMatrix(basis(facing, reach))
-        .multiply(new THREE.Quaternion().setFromRotationMatrix(basis(palm, along)).invert())
-        .multiply(rig.turn(hand));
-    hand.quaternion.copy(rig.turn(hand.parent).invert().multiply(hung.slerp(flat, up)));
-    hand.updateMatrixWorld(true);
-    // And the tablet flat on it, its long side straight across them.
-    const turn = rig.turn(hand),
-      scale = hand.getWorldScale(new THREE.Vector3()).y,
-      lies = new THREE.Quaternion().setFromRotationMatrix(basis(facing, left.clone().negate())),
-      middle = rig
-        .place(hand)
-        .addScaledVector(left, -0.13 * size)
-        .addScaledVector(ahead, 0.05 * size)
-        .addScaledVector(facing, 0.035 * size),
-      back = turn.clone().invert(),
-      ease = up * up * (3 - 2 * up);
-    tablet.quaternion.slerp(back.clone().multiply(lies), ease);
-    tablet.position.lerp(
-      middle.clone().sub(rig.place(hand)).applyQuaternion(back).divideScalar(scale),
-      ease,
-    );
-    return up > 0.5 ? middle.toArray() : null;
-  }
-  // Turns the head, and the neck a little, to what they are looking at.
-  gaze(person, state, me, dt, left) {
-    const head = this.rig.bone(person, 'Head'),
-      neck = this.rig.bone(person, 'Neck');
+  // Turns the head to what they are looking at, and the neck half as far.
+  gaze(person, state, me, dt) {
+    const { rig } = this,
+      head = rig.bone(person, 'Head'),
+      neck = rig.bone(person, 'Neck');
     if (!head || !neck) return;
-    let yaw = 0,
-      pitch = 0;
+    let wanted = 0;
     if (state.look) {
-      const from = this.rig.place(head),
+      const from = rig.place(head),
         dx = state.look[0] - from.x,
-        dy = state.look[1] - from.y,
+        // From between the eyes, a little above where the head turns.
+        dy = state.look[1] - from.y - 0.08,
         dz = state.look[2] - from.z,
         turn = nearest(Math.atan2(dz, dx) - state.angle);
       // Nobody looks at what is behind them.
       if (Math.abs(turn) < 1.9) {
-        yaw = clamp(turn, -1.05, 1.05);
-        pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -0.62, 0.4);
+        wanted = 1;
+        // The eyes do the rest of the way up or down.
+        const to = [
+          clamp(turn, -1.05, 1.05),
+          clamp(Math.atan2(dy, Math.hypot(dx, dz)) * 0.72, -0.6, 0.35),
+        ];
+        // From straight ahead, not from what they looked at a while ago.
+        if (me.looks.x < 0.02) me.gaze.forEach((g) => Object.assign(g, { x: 0, v: 0 }));
+        if (dt > 0) me.gaze.forEach((g, i) => spring(g, to[i], dt, 6, 1));
       }
     }
-    if (dt > 0) {
-      spring(me.gaze[0], yaw, dt, 6, 1);
-      spring(me.gaze[1], pitch, dt, 6, 1);
-    }
-    const [y, p] = me.gaze.map((g) => g.x);
-    if (Math.abs(y) + Math.abs(p) < 0.004) return;
-    for (const [bone, share] of [
-      [neck, 0.4],
-      [head, 0.6],
-    ])
-      this.turnBy(
-        bone,
-        new THREE.Quaternion()
-          .setFromAxisAngle(UP, -y * share)
-          .multiply(new THREE.Quaternion().setFromAxisAngle(left, -p * share)),
-      );
+    if (dt > 0) spring(me.looks, wanted, dt, 6, 1);
+    const much = clamp(me.looks.x, 0, 1);
+    if (much < 0.004) return;
+    const [yaw, pitch] = me.gaze.map((g) => g.x * much),
+      now = rig.turn(head),
+      facing = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI / 2 - state.angle),
+      // How the clip moves the head about: less of it while they look at something.
+      stirs = facing
+        .clone()
+        .invert()
+        .multiply(now)
+        .slerp(new THREE.Quaternion(), 0.5 * much),
+      to = new THREE.Quaternion()
+        .setFromAxisAngle(UP, Math.PI / 2 - state.angle - yaw)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, -pitch))
+        .multiply(stirs),
+      half = new THREE.Quaternion().slerp(to.clone().multiply(now.invert()), 0.5);
+    this.turnBy(neck, half);
+    head.quaternion.copy(rig.turn(neck).invert().multiply(to));
+    head.updateMatrixWorld(true);
   }
   // What they carry hangs from the hand, and what they wear rides on them.
   gear(person, me, dt) {
     const { rig } = this;
-    if (person.carry) {
-      const box = person.carry,
-        hand = box.parent,
-        scale = hand.getWorldScale(new THREE.Vector3()).y,
-        grip = rig.place(hand),
-        turn = rig.turn(hand),
-        // The handle is in the fist, a little below the wrist.
-        fist = new THREE.Vector3(0, 0.085, 0.015).applyQuaternion(turn).add(grip);
-      me.swing ??= new Swing(0.2);
-      const way = vec(me.swing.hang(fist.toArray(), dt)),
-        // Its long side stays along the way they face.
-        along = new THREE.Vector3(0, 0, 1).applyQuaternion(rig.turn(person.root)),
-        up = way.clone().negate(),
-        side = new THREE.Vector3().crossVectors(up, along).normalize(),
-        front = new THREE.Vector3().crossVectors(side, up),
-        upright = new THREE.Quaternion().setFromRotationMatrix(
-          new THREE.Matrix4().makeBasis(front, up, side.clone().negate()),
-        ),
-        back = turn.clone().invert();
-      box.quaternion.copy(back).multiply(upright);
-      box.position.copy(fist).sub(grip).applyQuaternion(back).divideScalar(scale);
-    }
+    if (person.carry) this.box(person, me, dt);
     for (const thing of (person.riders ??= this.riders(person))) {
       const { object, rest } = thing,
         scale = object.parent.getWorldScale(new THREE.Vector3()).y,
@@ -326,6 +239,45 @@ export class BodyPhysics {
       object.position.copy(rest);
       object.position.y += off / scale;
     }
+  }
+  // The toolbox hangs from the fist by its handle, its long side the way they face. It sways, but the
+  // grip keeps it from tipping far. (me: their body, or null to have it hang still.)
+  box(person, me, dt) {
+    const { rig } = this,
+      box = person.carry,
+      hand = box.parent,
+      turn = rig.turn(hand),
+      fist = rig.hands.fist(person, 'Right'),
+      way = new THREE.Vector3(0, -1, 0),
+      facing = rig.turn(person.root),
+      along = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    if (me) {
+      const at = rig
+        .place(hand)
+        .add(
+          fist
+            .clone()
+            .multiplyScalar(hand.getWorldScale(new THREE.Vector3()).y)
+            .applyQuaternion(turn),
+        );
+      me.swing ??= new Swing(0.24, { drag: 4.5, widest: 0.5 });
+      const swung = vec(me.swing.hang(at.toArray(), dt)),
+        ahead = swung.dot(along);
+      way.copy(swung).addScaledVector(along, -ahead * 0.72);
+      way.y = Math.min(way.y, -0.2);
+      way.normalize();
+    }
+    const up = way.negate(),
+      side = new THREE.Vector3().crossVectors(up, along).normalize(),
+      front = new THREE.Vector3().crossVectors(side, up);
+    box.quaternion
+      .copy(turn.invert())
+      .multiply(
+        new THREE.Quaternion().setFromRotationMatrix(
+          new THREE.Matrix4().makeBasis(front, up, side.negate()),
+        ),
+      );
+    box.position.copy(fist);
   }
   riders(person) {
     const found = [];

@@ -11,6 +11,7 @@ import { isImported, modelFile, modelHeight, legsOf } from './character-models.j
 import { layHair, openHair } from './hair-cards.js';
 import { fetchModel } from './packed-model.js';
 import { BodyPhysics } from './three-body.js';
+import { Hands } from './three-hands.js';
 import { Faces } from './three-face.js';
 import { toolbox } from './three-gear.js';
 
@@ -93,6 +94,7 @@ export class ThreeCharacters {
     this.appearance = new Appearance({ shadows });
     this.wardrobe = new Wardrobe({ shadows });
     this.physics = new BodyPhysics(this);
+    this.hands = new Hands(this);
     this.faces = new Faces(this);
     this.clips = null;
     this.simple = new Map();
@@ -212,13 +214,19 @@ export class ThreeCharacters {
       state.outfit,
       knot ? this.appearance.hairMaterial('tail', knot) : null,
     );
-    const hips = root.getObjectByName('mixamorigHips');
+    const hips = root.getObjectByName('mixamorigHips'),
+      // How their fingers lie before any clip moves them: grips are bent from there.
+      rest = new Map();
+    root.traverse(
+      (o) => o.isBone && /Hand[A-Z]/.test(o.name) && rest.set(o.name, o.quaternion.clone()),
+    );
     const person = {
       model: state.model,
       // Height and build: their size on each axis, or null for as modelled.
       size: appearanceScale(state.appearance),
       root,
       hips,
+      rest,
       mixer: new THREE.AnimationMixer(root),
       actions: new Map(),
       shadow: new THREE.Mesh(this.shadowGeometry, this.shadowMaterial),
@@ -251,10 +259,8 @@ export class ThreeCharacters {
       root.updateMatrixWorld(true);
       const scale = hand.getWorldScale(new THREE.Vector3()).x;
       const box = toolbox(state.carry, this.shadows);
-      // Held by its handle, in the fist: the hand's own y runs down to the fingers.
+      // Held by its handle, in the fist (three-body.js hangs it there).
       box.scale.setScalar(1 / scale);
-      box.position.set(0, 0.085 / scale, 0);
-      box.rotation.x = Math.PI;
       hand.add(box);
       person.carry = box;
       person.carryColour = state.carry;
@@ -422,12 +428,19 @@ export class ThreeCharacters {
       person.mixer.update(0);
       this.remember(person);
       if (state.child) this.childlike(person);
+      person.looksAt = state.look;
       if (state.follow) this.follow(person, state.follow);
       else if (state.hipsAt) this.seat(person, state.hipsAt);
       else if (state.physical && step !== undefined && !this.lowDetail && distance < PHYSICAL)
         this.physics.apply(person, state, { dt: Math.min(0.05, step), ground });
+      else if (person.carry || person.tablet !== false) {
+        // Without physics, what they hold is held all the same.
+        const tablet = this.hands.apply(person, state);
+        if (tablet && state.reads) person.looksAt = tablet;
+        if (person.carry) this.physics.box(person, null);
+      }
       if (step !== undefined && !this.lowDetail && distance < FACES && !state.follow)
-        this.faces.apply(person, state, Math.min(0.05, step));
+        this.faces.apply(person, { ...state, look: person.looksAt }, Math.min(0.05, step));
       // The shadow follows the hips, which move away from the feet in a throw or a fall.
       person.root.updateMatrixWorld(true);
       const at = person.hips ? person.hips.getWorldPosition(new THREE.Vector3()) : null;

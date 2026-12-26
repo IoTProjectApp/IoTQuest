@@ -1,7 +1,6 @@
 // The home, chats, themes, offline play, releases and the three.js renderer in headless Chromium
 // (see game-harness.mjs). Run with `npm run test:browser`.
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { missions, defaults, program } from '../../public/quests/missions.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,6 +43,7 @@ test('three.js draws the same kitchen close-up as the WebGL renderer', async () 
     await page.goto(origin + '/');
     await page.click('#resumeLegacy');
     await page.locator('#worldCanvas').waitFor();
+    await page.locator('#exploreCommunity').click();
     await settle(page);
     await page.locator("[data-area='Kitchen']").click();
     await settle(page);
@@ -97,47 +97,63 @@ test('three.js draws the same kitchen close-up as the WebGL renderer', async () 
   // Residents and traffic still move a little; a missing batch of furniture differs by ~10%.
   assert.ok(differing < 0.03, `${(differing * 100).toFixed(1)}% of pixels differ`);
 });
-// The models come from a private repository (scripts/fetch-models.mjs).
-test(
-  'with three.js the dojo loads its five judoka and their animations',
-  {
-    skip: !existsSync('public/models/people/animations.glb') && 'character models not downloaded',
-  },
-  async () => {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
-    openPages.push(page);
-    await page.context().tracing.start({ snapshots: true });
-    await page.addInitScript(() => (globalThis.IOTQUEST_RENDERER = 'three'));
-    const errors = [],
-      models = new Set();
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('response', (r) => {
-      // Full or light (-low) versions: software WebGL loads the light ones.
-      const m = r.url().match(/\/models\/people\/(\w+)(-low)?\.glb$/);
-      if (m && r.ok()) models.add(m[1]);
-    });
-    await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
-    await page.goto(origin + '/');
-    await page.click('#resumeLegacy');
-    await page.locator('#worldCanvas').waitFor();
-    await settle(page);
-    await page.locator('#exploreCommunity').click();
-    await settle(page);
-    await page.locator('[data-community-building="dojo"]').click();
-    if (await page.locator('#closeModal').isVisible()) await page.locator('#closeModal').click();
-    // Models load in the background once the dojo's people are first drawn.
-    // (Others may too: the technician's, and those that lend passers-by their clothes.)
-    const deadline = Date.now() + 60000,
-      wanted = ['Adam', 'Bryce', 'Jody', 'Kate', 'Shannon', 'animations'],
-      missing = () => wanted.filter((name) => !models.has(name));
-    while (missing().length && Date.now() < deadline) await page.waitForTimeout(250);
-    assert.deepEqual(missing(), []);
-    await settle(page);
-    assert.deepEqual(errors, []);
-  },
-);
+test('with three.js the dojo loads its five judoka and their animations', async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  openPages.push(page);
+  await page.context().tracing.start({ snapshots: true });
+  await page.addInitScript(() => (globalThis.IOTQUEST_RENDERER = 'three'));
+  const errors = [],
+    models = new Set();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('response', (r) => {
+    // Full or light (-low) versions: software WebGL loads the light ones.
+    const m = r.url().match(/\/models\/people\/(\w+)(-low)?\.glbz$/);
+    if (m && r.ok()) models.add(m[1]);
+  });
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  await page.goto(origin + '/');
+  await page.click('#resumeLegacy');
+  await page.locator('#worldCanvas').waitFor();
+  await settle(page);
+  await page.locator('#exploreCommunity').click();
+  await settle(page);
+  await page.locator('[data-community-building="dojo"]').click();
+  if (await page.locator('#closeModal').isVisible()) await page.locator('#closeModal').click();
+  // Models load in the background once the dojo's people are first drawn.
+  // (Others may too: the technician's, and those that lend passers-by their clothes.)
+  const deadline = Date.now() + 60000,
+    wanted = ['Adam', 'Bryce', 'Jody', 'Kate', 'Shannon', 'animations'],
+    missing = () => wanted.filter((name) => !models.has(name));
+  while (missing().length && Date.now() < deadline) await page.waitForTimeout(250);
+  assert.deepEqual(missing(), []);
+  await settle(page);
+  assert.deepEqual(errors, []);
+});
+test('a town opens close beside the technician, and World shows all of it', async () => {
+  const { page, errors } = await openHome();
+  const shown = (selector) =>
+    page.$$eval(
+      selector,
+      (els) => els.filter((el) => getComputedStyle(el).visibility === 'visible').length,
+    );
+  const followed = () => page.getAttribute('#followCamera', 'aria-pressed');
+  assert.equal(await followed(), 'true');
+  assert.equal(await shown('#player'), 1, 'the technician is in view');
+  assert.equal(await shown('[data-community-building]'), 0, 'too close for the names of buildings');
+  // Zooming keeps them in view.
+  await page.locator('#zoomIn').click();
+  assert.equal(await followed(), 'true');
+  await page.locator('[data-view="world"]').click();
+  await settle(page);
+  assert.equal(await followed(), 'false');
+  assert.ok((await shown('[data-community-building]')) > 10, 'the whole town, by name');
+  assert.deepEqual(errors, []);
+});
+
 test('every on-screen room button can be clicked in the World view', async () => {
   const { page, errors } = await openHome();
+  await page.locator('#exploreCommunity').click();
+  await settle(page);
   // The element on top at the centre of each on-screen room button must be that button.
   const blocked = await page.$$eval('[data-area]', (els) =>
     els
@@ -194,6 +210,8 @@ test('every on-screen room button can be clicked in the World view', async () =>
 
 test('arriving at a room brings its resident; then E installs devices and T talks to them', async () => {
   const { page, errors } = await openHome();
+  await page.locator('#exploreCommunity').click();
+  await settle(page);
   await page.locator('[data-area="Bedroom"]').click();
   assert.equal(await visitChat(page), true, 'Nina comes over to the technician');
   assert.match(await page.textContent('#modalTitle'), /A chat with Nina/);
@@ -403,6 +421,9 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
   const server = http.createServer(async (req, res) => {
     let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (path.endsWith('/')) path += 'index.html';
+    // A connection so slow that the people's movements never arrive must not hold a release back.
+    // (One file: a browser asks a plain HTTP server for only six at a time.)
+    if (path.endsWith('/animations.glbz')) return;
     try {
       const body = await readFile(join(root, release, path));
       res.writeHead(200, {
@@ -450,7 +471,12 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
       await page.evaluate(() => fetch('game.js').then((r) => r.text())),
       /release two/,
     );
-    await Promise.all([page.waitForEvent('load'), page.click('#updateBar button')]);
+    // The click and the reload both wait their turn behind a town that is still opening, which on
+    // CI's slow machines (no graphics chip) can take longer than the usual half minute.
+    await Promise.all([
+      page.waitForEvent('load', { timeout: 90000 }),
+      page.click('#updateBar button', { timeout: 90000 }),
+    ]);
     const after = await page.evaluate(async () => ({
       caches: (await caches.keys()).filter((k) => k.startsWith('iotquest-')),
       game: await fetch('game.js').then((r) => r.text()),
@@ -464,7 +490,8 @@ test('a returning visitor switches to a new deploy whole, never a mix of two rel
     release = 'three';
     let switched = false;
     for (let i = 0; i < 6 && !switched; i++) {
-      await page.reload();
+      // The game's own reload into the new version may cut this one short.
+      await page.reload().catch(() => {});
       const deadline = Date.now() + 10000;
       while (!switched && Date.now() < deadline) {
         switched = await page

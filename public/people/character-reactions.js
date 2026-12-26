@@ -8,10 +8,11 @@
 // - cooldown: seconds before the same reaction can play again (TRIGGERS gives each a default);
 // - face: true to turn towards the technician while it plays.
 // A person's reaction to a trigger replaces the defaults' reaction to it; { trigger, clip: false }
-// keeps them still where the defaults would react. The judo class does not react. With no
-// reactions, everyone is as before.
+// keeps them still where the defaults would react. The judo class does not react. Unless told
+// otherwise, some people wave when the technician comes near (NATURAL).
 import { CLIPS } from './character-clips.js';
 import { CHARACTER_SETTINGS } from './character-settings.js';
+import { hash } from './liveliness.js';
 
 // What can set a reaction off: its name in the editor, and how soon it can play again.
 export const TRIGGERS = {
@@ -42,6 +43,15 @@ export const conditionsFrom = (env = {}) => ({
   night: (env.light ?? 70) < 15,
 });
 
+// What people do unless the Character Editor says otherwise. (natural: only while they stand with
+// nothing else to do, and not all at once.)
+export const NATURAL = [{ trigger: 'near', clip: 'Wave', cooldown: 90, face: true, natural: true }];
+// Who waves: most of the people who live here, and not those out and about.
+const waves = (id) =>
+  !id.includes(':') || (/^(civic|worker|recreation)/.test(id) && hash(id) % 5 < 3);
+// Seconds between one natural reaction and anybody's next.
+const APART = 3.5;
+
 // Problems with one reaction, as sentences; none means the game can play it.
 export function checkReaction(r) {
   const problems = [];
@@ -70,6 +80,7 @@ export function reactionsFor(id, settings = CHARACTER_SETTINGS) {
   const byTrigger = new Map();
   // The judo class's moves are timed to the lesson (judo-characters.js): they do not react.
   if (/^dojo:|^recreation:dojo$/.test(id)) return byTrigger;
+  if (waves(id)) for (const r of NATURAL) byTrigger.set(r.trigger, r);
   for (const list of [settings?.defaults?.reactions, settings?.people?.[id]?.reactions])
     for (const r of Array.isArray(list) ? list : []) if (r?.trigger) byTrigger.set(r.trigger, r);
   for (const [trigger, r] of byTrigger)
@@ -107,6 +118,10 @@ export class Reactions {
     // Something that happens to them (a chat, a pass, a failure) cuts short a reaction to the
     // weather or the technician coming near; otherwise one reaction plays at a time.
     if (!reaction || (this.playing.has(id) && !EVENTS.includes(trigger))) return null;
+    if (reaction.natural) {
+      if (now - (this.lastNatural ?? -APART) < APART) return null;
+      this.lastNatural = now;
+    }
     const key = id + '|' + trigger,
       last = this.started.get(key),
       cooldown = reaction.cooldown ?? TRIGGERS[trigger].cooldown;
@@ -126,7 +141,7 @@ export class Reactions {
     if (!mine.size && !this.playing.has(id)) return character;
     if (sense && player && mine.has('near')) {
       const d = Math.hypot(character.x - player.x, character.z - player.z);
-      if (d < NEAR && !this.close.has(id)) {
+      if (d < NEAR && !this.close.has(id) && (!mine.get('near').natural || character.settled)) {
         this.close.add(id);
         this.fire(id, 'near', now);
       } else if (d > AWAY) this.close.delete(id);
@@ -139,7 +154,7 @@ export class Reactions {
     const { reaction, start } = playing,
       elapsed = now - start,
       length = lengthOf(reaction);
-    if (elapsed >= length || elapsed < 0) {
+    if (elapsed >= length || elapsed < 0 || (reaction.natural && character.settled === false)) {
       this.playing.delete(id);
       return character;
     }
@@ -163,5 +178,6 @@ export class Reactions {
     this.started.clear();
     this.close.clear();
     this.cache.clear();
+    this.lastNatural = undefined;
   }
 }

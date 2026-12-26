@@ -13,10 +13,33 @@ const TAU = Math.PI * 2;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const scaled = (a, k) => a.map((v) => v * k);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const SQUARE = [-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0],
+  FACES = [0, 1, 2, 2, 1, 3];
 
 // The frame's own light in the colours of the scene's sky (scenes.js). Brightness still follows the
 // time of day and the weather, which quests depend on.
+// The sky's colours and the town's between two scenes: f is how much of the second there is.
+const TINTS = ['walls', 'roads', 'marks', 'lawn'];
+function blended(scene, noon, f) {
+  const palette = {};
+  for (const [name, value] of Object.entries(scene.palette)) {
+    const other = noon.palette[name];
+    palette[name] = Array.isArray(value) ? mix(value, other, f) : value + (other - value) * f;
+  }
+  return {
+    ...scene,
+    palette,
+    ...Object.fromEntries(TINTS.map((name) => [name, mix(scene[name], noon[name], f)])),
+  };
+}
+// How much of the day's plain colours a violet town has: all of them while the sun is well up, none
+// at dusk.
+export const highDay = (day, height) => {
+  const f = clamp01((day - 0.5) / 0.35) * clamp01((height - 0.06) / 0.22);
+  return f * f * (3 - 2 * f);
+};
 export function realmLight(light, frame, scene = sceneFor('legacy')) {
+  if (scene.noon) scene = blended(scene, scene.noon, highDay(frame.day, frame.sun.direction[1]));
   const sky = scene.palette,
     day = clamp01(frame.day),
     dull = clamp01(frame.cloud ?? 0.25) ** 2 * 0.8,
@@ -147,6 +170,7 @@ export class RealmView {
       }),
       clouds: material(SHADERS.CLOUDS_VERTEX, SHADERS.CLOUDS_FRAGMENT),
       mist: material(SHADERS.MIST_VERTEX, SHADERS.MIST_FRAGMENT, soft),
+      spray: material(SHADERS.SPRAY_VERTEX, SHADERS.SPRAY_FRAGMENT, soft),
       birds: material(SHADERS.BIRD_VERTEX, SHADERS.BIRD_FRAGMENT),
       motes: material(SHADERS.MOTE_VERTEX, SHADERS.MOTE_FRAGMENT, {
         ...soft,
@@ -173,6 +197,44 @@ export class RealmView {
     this.light = light;
     this.pieces = [];
     this.tasks = [];
+  }
+  // Draws the realm's own ground around (x, z) into the picture grass grows from.
+  drawGround(renderer, camera, matrix, x, z, half) {
+    this.groundMaterial ??= new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      defines: { GROUND: 1 },
+      vertexShader: SHADERS.REALM_VERTEX,
+      fragmentShader: SHADERS.REALM_GROUND,
+      uniforms: {
+        uTime: this.light.uTime,
+        uWind: this.light.uWind,
+        uMirror: this.light.uMirror,
+        uGroundMatrix: matrix,
+      },
+      side: THREE.DoubleSide,
+    });
+    const shown = this.pieces.map(({ mesh }) => [mesh, mesh.visible, mesh.material]);
+    for (const { mesh, motion } of this.pieces) {
+      const ball = mesh.geometry.boundingSphere,
+        solid =
+          mesh.material === this.materials.solid || mesh.material === this.landmarkMaterials.solid;
+      mesh.visible =
+        mesh.visible &&
+        solid &&
+        !motion &&
+        !!ball &&
+        Math.abs(ball.center.x - x) < ball.radius + half &&
+        Math.abs(ball.center.z - z) < ball.radius + half;
+      if (!mesh.visible) continue;
+      mesh.material = this.groundMaterial;
+      mesh.frustumCulled = false;
+    }
+    renderer.render(this.group, camera);
+    for (const [mesh, visible, material] of shown) {
+      mesh.visible = visible;
+      if (mesh.material === this.groundMaterial) mesh.frustumCulled = true;
+      mesh.material = material;
+    }
   }
   // Starts on the scene for a world, if it is not the one already here.
   show(world, city) {
@@ -245,6 +307,31 @@ export class RealmView {
     const sculptor = new Sculptor();
     build(sculptor);
     this.add(sculptor, casts, name, null, folds);
+    if (sculptor.falls.length) this.spray(sculptor.falls);
+  }
+  // The spray of some falls (sculpt.js: waterfall()).
+  spray(falls) {
+    const at = [],
+      run = [];
+    let n = 0;
+    for (const [x, y, z, w, dx, dz, drop] of falls)
+      for (let i = 0, all = w > 2 ? 34 : 9; i < all; i++) {
+        at.push(x, y, z, w);
+        // Spread evenly, never in rows.
+        run.push(dx, dz, drop, (++n * 0.6180339) % 1);
+      }
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(SQUARE), 3));
+    g.setIndex(FACES);
+    g.setAttribute('aFall', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
+    g.setAttribute('aRun', new THREE.InstancedBufferAttribute(new Float32Array(run), 4));
+    g.instanceCount = n;
+    const mesh = new THREE.Mesh(g, this.materials.spray);
+    mesh.name = 'spray';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 5;
+    this.group.add(mesh);
+    this.pieces.push({ mesh, casts: false });
   }
   // folds: the building it stands on and the height it folds down to, for what comes off with a roof.
   add(sculptor, casts, name, part = null, folds = null) {
@@ -329,11 +416,9 @@ export class RealmView {
         );
       return g;
     };
-    const square = [-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0],
-      faces = [0, 1, 2, 2, 1, 3],
-      mist = mistPlaces(this.plan),
+    const mist = mistPlaces(this.plan),
       birds = birdPlaces(this.plan);
-    const puffs = many(square, faces, 'aPuff', mist);
+    const puffs = many(SQUARE, FACES, 'aPuff', mist);
     puffs.instanceCount = mist.length;
     add(puffs, 'mist', 2);
     // A body, two wings in two halves, and a tail.
@@ -348,7 +433,7 @@ export class RealmView {
     );
     flock.instanceCount = birds.length;
     add(flock, 'birds');
-    const motes = many(square, faces);
+    const motes = many(SQUARE, FACES);
     motes.instanceCount = 190;
     this.motes = add(motes, 'motes', 4);
   }

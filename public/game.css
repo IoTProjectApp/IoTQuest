@@ -1078,6 +1078,7 @@ progress::-moz-progress-bar {
 .map-location,
 .return-btn,
 .quest-locator,
+.quest-way,
 .minimap,
 .dpad button,
 .area-marker,
@@ -1093,6 +1094,7 @@ progress::-moz-progress-bar {
 .map-location,
 .return-btn,
 .quest-locator,
+.quest-way,
 .minimap,
 .dpad {
   position: absolute;
@@ -1156,7 +1158,8 @@ progress::-moz-progress-bar {
   border-top: 1px solid var(--line);
 }
 .map-location,
-.return-btn {
+.return-btn,
+.quest-way {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1176,8 +1179,168 @@ progress::-moz-progress-bar {
   top: 16px;
   left: 16px;
 }
-.return-btn:hover {
+.return-btn:hover,
+.quest-way:hover {
   background: var(--raised);
+}
+/* The way to the quest while walking: which way, where and how far. */
+.quest-way {
+  top: 16px;
+  left: 16px;
+}
+.quest-way[hidden] {
+  display: none;
+}
+.quest-way-arrow {
+  display: grid;
+  color: var(--accent-ink);
+}
+.quest-way.here .quest-way-arrow {
+  display: none;
+}
+.quest-way small {
+  min-width: 40px;
+  color: var(--text-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+/* Close up to a device: what it is for, what it reads and how it is wired. */
+.device-card {
+  position: absolute;
+  z-index: 5;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 288px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  padding: 12px 16px 16px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+}
+.device-card[hidden],
+.world:has(.device-card:not([hidden])) :is(.quest-way, .return-btn, .quest-locator, .map-location) {
+  display: none;
+}
+.device-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.device-card h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+}
+.device-card p,
+.device-card ul {
+  margin: 0;
+}
+.device-card > p {
+  color: var(--text-2);
+  line-height: 20px;
+}
+.device-card .device-card-reading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.device-card-reading strong {
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.device-card ul {
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.device-card li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto auto;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 28px;
+  border-bottom: 1px solid var(--line);
+}
+.device-card li b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.device-card li small {
+  order: 1;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.device-card li b {
+  order: 2;
+}
+.device-card li.loose small {
+  color: var(--bad);
+}
+.device-card li button {
+  padding: 0;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The same colours as the wires in the world (world/device-wiring.js). */
+.device-card li i {
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+}
+.wire-power {
+  background: #d8402f;
+}
+.wire-ground {
+  background: #16181a;
+  box-shadow: 0 0 0 1px #6b7074;
+}
+.wire-analog {
+  background: #3f8fe0;
+}
+.wire-digital {
+  background: #f2c230;
+}
+.wire-output {
+  background: #5fd38a;
+}
+.wire-resistor {
+  background: #d9c08c;
+}
+.device-card-links {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.device-card-links button {
+  flex: 1;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  color: var(--text);
+  font-size: 13px;
+}
+.device-card-links button:hover {
+  background: var(--raised);
+}
+.device-card-links [hidden] {
+  display: none;
 }
 .quest-locator {
   top: 16px;
@@ -1225,6 +1388,33 @@ progress::-moz-progress-bar {
   height: 52%;
   background: repeating-linear-gradient(90deg, #7f9463 0 7px, #66784f 7px 10px);
 }
+/* Away from home it shows the town, slid along under the dot (ui/town-map.js). */
+.mini-town {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: none;
+}
+.minimap.in-town .mini-town {
+  display: block;
+}
+.minimap.in-town :is(.mini-house, .mini-garden) {
+  display: none;
+}
+.mini-town svg {
+  display: block;
+}
+.mini-road {
+  fill: #767a74;
+}
+.mini-place {
+  fill: #c9b79c;
+}
+.mini-home {
+  fill: #e0c48c;
+}
+.mini-green {
+  fill: #7f9463;
+}
 .minimap i {
   position: absolute;
   width: 8px;
@@ -1233,6 +1423,25 @@ progress::-moz-progress-bar {
   border-radius: 50%;
   background: var(--accent);
   transform: translate(-50%, -50%);
+}
+/* The quest's place: a pin's ring, or fainter at the map's edge when it is further off. */
+.minimap b {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  background: #ededed;
+  box-shadow: 0 0 0 1px #141415;
+  transform: translate(-50%, -50%);
+}
+.minimap b[hidden] {
+  display: none;
+}
+.minimap b.beyond {
+  width: 8px;
+  height: 8px;
+  border-width: 2px;
 }
 .dpad {
   right: 128px;
@@ -1306,6 +1515,11 @@ progress::-moz-progress-bar {
   pointer-events: auto;
   transform: translate(-50%, -100%);
 }
+.world-device-target b {
+  color: var(--accent-ink);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
 .area-marker:hover,
 .world-device-target:hover {
   background: var(--raised);
@@ -1344,6 +1558,10 @@ progress::-moz-progress-bar {
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* As wide as the name wherever it stands: by the right-hand edge it would wrap, and its size is
+     measured once (world-labels.js). */
+  width: max-content;
+  max-width: 100%;
   transform: translate(-50%, -70%);
   pointer-events: none;
 }
@@ -1403,7 +1621,16 @@ progress::-moz-progress-bar {
   display: none;
 }
 .world.sky-view
-  :is(.map-layer, .dpad, .minimap, .quest-locator, .map-location, #roofToggle, #followCamera) {
+  :is(
+    .map-layer,
+    .dpad,
+    .minimap,
+    .quest-locator,
+    .quest-way,
+    .map-location,
+    #roofToggle,
+    #followCamera
+  ) {
   display: none;
 }
 

@@ -11,8 +11,6 @@ export default {
         "furniture/vanity#1": {"pos": [-4.2, 0.238, -10.5], "turn": 0, "scale": 1, "from": [-4.3, -9.58]},
         "furniture/bathroom-mirror#1": {"pos": [-4.3, 1.41, -10.888], "turn": 0, "scale": 1, "from": [-4.3, -10.79]},
         "garden/flowers#5": {"pos": [-10.7, 0.02, 2.9], "turn": 0, "scale": 1, "from": [-12, 9]},
-        "garden/path#1": {"pos": [0, -1.1, 5], "turn": 0, "scale": 1, "from": [0, 5]},
-        "garden/stepping-stones": {"removed": true, "from": [0, 4.44]},
         "garden/gate": {"pos": [0, 0.1, 11.55], "turn": 0, "scale": 1, "from": [0, 11.55]},
         "garden/flowers#3": {"pos": [5.9, 0.02, -3], "turn": 0, "scale": 1, "from": [4, -3]},
         "garden/path#5": {"pos": [3.8, -0.015, -4.7], "turn": 0, "scale": 1, "from": [9.8, -5.1]},
@@ -31,8 +29,6 @@ export default {
         "town/furniture/section:policeParking": {"removed": true, "from": [98.88, 42.5]},
         "town/furniture/section:policeJail": {"removed": true, "from": [99.88, 35]},
         "town/furniture/section:policeOffice": {"removed": true, "from": [91.88, 34.5]},
-        "town/tree#1": {"pos": [-13.964, 0.4, -4.159], "turn": 0, "scale": [1.01, 1, 1], "from": [-13.98, -4.16]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.57, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.7, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.9, -3.6]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -5.1], "turn": -3.1416, "scale": 1, "from": [-8.7, -4.8]},
@@ -160,14 +156,13 @@ export default {
         "furniture/table-lamp#1": {"pos": [-8.95, 0.9, -10.2], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
         "furniture/nightstand#1": {"pos": [-8.95, 0.23, -10.2], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/laundry-machine#1": {"pos": [-1.6, 0.1, -10.3], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
+        "garden/picket-fence": {"removed": true, "from": [-8.05, 3.2]},
         "house/veranda": {"removed": true, "from": [-5.85, -0.3]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.54, -3.72]},
-        "garden/picket-fence": {"removed": true, "from": [-5.85, 3.2]},
         "garden/pump": {"pos": [11.55, 0.125, -1.9], "turn": 0, "scale": 1, "from": [11.55, -1.2]},
         "garden/flowers#5": {"removed": true, "from": [-12, 9]},
         "furniture/coffee-table#1": {"pos": [-10.4, 0.23, -3.82], "turn": -1.5708, "scale": 1, "from": [-9.87, -3.82]},
         "furniture/television#1": {"pos": [-8.675, 0.238, -5.02], "turn": -3.1416, "scale": 1, "from": [-8.67, -5.02]},
-        "garden/stepping-stones": {"removed": true, "from": [0, 4.44]},
         "garden/gate": {"pos": [0, 0.1, 11.55], "turn": 0, "scale": 1, "from": [0, 11.55]},
         "garden/tree#1": {"pos": [-14.3, -0.02, -9.714], "turn": 0, "scale": 1, "from": [-14.33, -9.71]},
         "house/window#1": {"removed": true, "from": [-11.5, -10.84]},
@@ -187,8 +182,6 @@ export default {
         "town/furniture/residence1:garden-chair-1": {"removed": true, "from": [-10.3, -41.5]},
         "town/furniture/residence1:garden-chair--1": {"removed": true, "from": [-12.7, -41.5]},
         "furniture/storage-shelf#1": {"pos": [0.9, 0.23, -9.512], "turn": 0, "scale": 1, "from": [0.4, -9.51]},
-        "town/detail#4": {"pos": [-11.5, 0.06, 1.2], "turn": 0, "scale": [0.583, 1, 0.792], "from": [-14, -4]},
-        "town/tree#1": {"pos": [-11.5, 0.1, 0.9], "turn": 0, "scale": 1, "from": [-13.99, -4.22]},
         "garden/fence#25": {"pos": [-15.5, -0.5, -2.7], "turn": 0, "scale": 1, "from": [-15.5, -2.7]},
         "garden/greenhouse-bed#1": {"pos": [8.7, 0, -7.2], "turn": 0, "scale": 1, "from": [8.7, -7.2]},
         "landscape/river": {"pos": [-39.1, 0.5, 0.6], "turn": 0, "scale": [0.918, 0.987, 0.987], "from": [-39.36, -13.68]},
@@ -707,7 +700,6 @@ export default {
         "lines": {"divider-right": -3.7}
       },
       "walls": [
-        {"id": "wall/1", "from": [-3.4, -6], "to": [-8.2, -6], "height": 0.95},
         {"id": "wall/2", "from": [-3.7, -6.55], "to": [-3.7, -9.65], "height": 0.95},
         {"id": "wall/4", "from": [7.4, -54.8], "to": [7.4, -51.9]},
         {"id": "wall/5", "from": [5.45, -51.9], "to": [3.15, -51.9]}
@@ -736,9 +728,7 @@ export default {
         "furniture/nightstand#1": {"pos": [-12.6, 0.2, -6.781], "turn": 0, "scale": 1, "from": [-11.3, -6.78]},
         "furniture/table-lamp#1": {"pos": [-12.6, 0.9, -6.8], "turn": 0, "scale": 1, "from": [-11.3, -6.8]},
         "furniture/bed#1": {"pos": [-11.3, 0.23, -8.65], "turn": 0, "scale": 1, "from": [-10.75, -8.65]},
-        "garden/path#1": {"pos": [-0.5, -0.015, 3.9], "turn": 0, "scale": 1, "from": [0, 5]},
         "furniture/sofa#1": {"pos": [-11.2, 0.1, -3.28], "turn": 0, "scale": 1, "from": [-10.64, -3.28]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.625, 1, 1], "from": [-14, -4]},
         "furniture/coffee-table#1": {"pos": [-10.6, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.97, -3.38]}
       },
       "added": []
@@ -749,7 +739,6 @@ export default {
         "furniture/cooktop#1": {"pos": [-5, 1.131, -5.5], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
         "furniture/kitchen-sink#1": {"pos": [-6.3, 1.16, -5.5], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.49, -3.5]},
         "furniture/television#1": {"pos": [-8.625, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.62, -4.8]},
         "furniture/nightstand#1": {"pos": [-12.5, 0.23, -6.781], "turn": 0, "scale": 1, "from": [-11.3, -6.78]},
@@ -795,8 +784,7 @@ export default {
         "furniture/table-lamp#1": {"pos": [-12.5, 0.88, -6.8], "turn": 0, "scale": 1, "from": [-11.3, -6.8]},
         "house/window#3": {"pos": [-1.9, 0.8, -10.836], "turn": 0, "scale": 1, "from": [-1.9, -10.84]},
         "furniture/laundry-machine#1": {"pos": [-1.9, 0.23, -9.61], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "town/furniture/fire:staff-kitchen": {"pos": [160.7, 0.2, 49.6], "turn": 0, "scale": 1, "from": [162, 52.24]},
-        "town/fire": {"pos": [167.8, 0.6, 54.9], "turn": 0, "scale": 1, "from": [168, 57.36]}
+        "town/furniture/fire:staff-kitchen": {"pos": [160.7, 0.2, 49.6], "turn": 0, "scale": 1, "from": [162, 52.24]}
       },
       "added": []
     },
@@ -878,7 +866,6 @@ export default {
         "furniture/nightstand#1": {"pos": [-12.5, 0.23, -6.9], "turn": 1.5708, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-12.5, 0.88, -6.9], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
         "furniture/television#1": {"pos": [-8.7, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.7, -4.58]},
-        "town/detail#4": {"pos": [-14.25, 0.06, -4], "turn": 0, "scale": [0.792, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.57, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.6, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.9, -3.38]},
         "furniture/laundry-machine#1": {"pos": [-1.7, 0.23, -9.9], "turn": 0, "scale": 1, "from": [-1.7, -9.61]}
@@ -901,12 +888,9 @@ export default {
         "furniture/cooktop#1": {"pos": [-5.4, 1.131, -5.281], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/kitchen-sink#1": {"pos": [-7.1, 1.16, -5.315], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/refrigerator#1": {"pos": [-4.05, 0.235, -5.2], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
-        "town/detail#4": {"pos": [-14.275, 0.06, -4], "turn": 0, "scale": [0.771, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.54, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.87, -3.6]},
         "furniture/television#1": {"pos": [-8.675, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.67, -4.8]},
-        "town/detail#5": {"pos": [4.2, 0.06, -7], "turn": 0, "scale": 1, "from": [9, -3]},
-        "town/tree#2": {"pos": [4.1, 0.2, -6.9], "turn": 0, "scale": 1, "from": [9.04, -3.06]},
         "garden/path#5": {"pos": [9.8, -0.015, -4.9], "turn": 0, "scale": 1, "from": [9.8, -5.1]},
         "garden/tree#11": {"pos": [-8.9, -0.1, 10.1], "turn": 0, "scale": 1, "from": [-10.63, 10.66]}
       },
@@ -925,7 +909,6 @@ export default {
         "house/window#2": {"pos": [-6.7, 0.9, -10.836], "turn": 0, "scale": 1, "from": [-6.7, -10.84]},
         "garden/tree#10": {"pos": [-3.321, 0, -12.223], "turn": 0, "scale": 1, "from": [-3.32, -12.22]},
         "furniture/bathroom-mirror#1": {"pos": [-4.2, 1.3, -10.788], "turn": 0, "scale": 1, "from": [-4.3, -10.79]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.51, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.7, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.85, -3.6]},
         "furniture/television#1": {"pos": [-8.65, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.65, -4.8]},
@@ -953,7 +936,6 @@ export default {
         "furniture/cooktop#1": {"pos": [-5.6, 1.131, -5.281], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4.1, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.8, -4.58]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.66, -3.28]}
       },
       "added": []
@@ -963,7 +945,6 @@ export default {
         "furniture/bed#1": {"pos": [-11.4, 0.23, -8.8], "turn": 0, "scale": 1, "from": [-10.9, -8.55]},
         "furniture/nightstand#1": {"pos": [-9.5, 0.23, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -9.28]},
         "furniture/table-lamp#1": {"pos": [-9.5, 0.9, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -9.3]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.46, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.6, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.8, -3.6]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.6, -4.8]},
@@ -992,7 +973,6 @@ export default {
         "furniture/nightstand#1": {"pos": [-9.3, 0.3, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-9.3, 1, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.77, -4.8]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.64, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.6, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.97, -3.6]},
         "furniture/workbench#1": {"pos": [0.8, 0.23, -4.8], "turn": 0, "scale": 1, "from": [0.7, -4.8]},
@@ -1013,7 +993,6 @@ export default {
         "furniture/kitchen-sink#1": {"pos": [-7, 1.16, -5.315], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.4, 1.131, -5.281], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4.05, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.64, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.4, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.97, -3.38]},
         "furniture/storage-shelf#1": {"pos": [0.8, 0.23, -9.512], "turn": 0, "scale": 1, "from": [0.4, -9.51]},
@@ -1051,7 +1030,6 @@ export default {
         "furniture/bathtub#1": {"pos": [-6.7, 0.238, -9.5], "turn": 0, "scale": 1, "from": [-6.6, -8.9]},
         "furniture/toilet#1": {"pos": [-5.4, 0.23, -10.4], "turn": 0, "scale": 1, "from": [-5.1, -7.2]},
         "furniture/vanity#1": {"pos": [-4.3, 0.238, -10.4], "turn": 0, "scale": 1, "from": [-4.3, -9.58]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/kitchen-cabinets#1": {"pos": [-6.275, 0.23, -5.4], "turn": 0, "scale": [0.864, 1, 1], "from": [-5.8, -5.3]},
         "furniture/kitchen-sink#1": {"pos": [-6.7, 1.16, -5.315], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.4, 1.131, -5.3], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
@@ -1078,7 +1056,6 @@ export default {
         "furniture/cooktop#1": {"pos": [-5.4, 1.131, -5.5], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4.05, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
         "furniture/laundry-machine#1": {"pos": [-1.7, 0.23, -9.9], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "town/detail#4": {"pos": [-14.075, 0.06, -4], "turn": 0, "scale": [0.938, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.57, -3.28]},
         "furniture/television#1": {"pos": [-8.7, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.7, -4.58]},
         "furniture/coffee-table#1": {"pos": [-10.3, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.9, -3.38]}
@@ -1087,15 +1064,13 @@ export default {
     },
     "merida": {
       "edits": {
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.54, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.87, -3.6]},
         "furniture/bed#1": {"pos": [-11.4, 0.23, -8.65], "turn": 0, "scale": 1, "from": [-10.75, -8.65]},
         "furniture/nightstand#1": {"pos": [-12.6, 0.23, -6.781], "turn": 1.5708, "scale": 1, "from": [-11.3, -6.78]},
         "furniture/table-lamp#1": {"pos": [-12.6, 0.88, -6.8], "turn": 0, "scale": 1, "from": [-11.3, -6.8]},
         "furniture/television#1": {"pos": [-8.675, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.67, -4.8]},
-        "furniture/laundry-machine#1": {"pos": [-1.8, 0.23, -9.8], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "garden/feature#1": {"pos": [4, 0.105, -7.21], "turn": 0, "scale": 1, "from": [3.81, -7.21]}
+        "furniture/laundry-machine#1": {"pos": [-1.8, 0.23, -9.8], "turn": 0, "scale": 1, "from": [-1.7, -9.61]}
       },
       "added": []
     },
@@ -1114,7 +1089,6 @@ export default {
         "furniture/kitchen-sink#1": {"pos": [-6.4, 1.16, -5.5], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/refrigerator#1": {"pos": [-4, 0.235, -5.5], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.8, -5.02]},
-        "town/detail#4": {"pos": [-14.2, 0.06, -4], "turn": 0, "scale": [0.833, 1, 1], "from": [-14, -4]},
         "garden/tree#2": {"pos": [-14.21, -0.023, -4.912], "turn": 0, "scale": [0.808, 1, 1], "from": [-13.92, -4.91]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.72], "turn": 0, "scale": 1, "from": [-10.66, -3.72]},
         "furniture/storage-shelf#1": {"pos": [0.9, 0.23, -9.512], "turn": 0, "scale": 1, "from": [0.4, -9.51]}
@@ -1123,9 +1097,7 @@ export default {
     },
     "falmouth": {
       "edits": {
-        "town/tree#1": {"pos": [-13.964, 0.4, -4.159], "turn": 0, "scale": [1.01, 1, 1], "from": [-13.98, -4.16]},
         "garden/tree#1": {"pos": [-14.195, -0.024, -5.139], "turn": 0, "scale": [0.864, 1, 1], "from": [-13.99, -5.14]},
-        "town/detail#4": {"pos": [-14.175, 0.06, -4], "turn": 0, "scale": [0.854, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.57, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.9, -3.6]},
         "furniture/bed#1": {"pos": [-11.3, 0.23, -8.9], "turn": -3.1416, "scale": 1, "from": [-11, -8.55]},
@@ -1148,7 +1120,6 @@ export default {
         "furniture/nightstand#1": {"pos": [-8.95, 0.23, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-8.95, 0.88, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
         "furniture/television#1": {"pos": [-8.625, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.62, -4.8]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.49, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.83, -3.6]},
         "furniture/storage-shelf#1": {"pos": [0.7, 0.23, -9.512], "turn": 0, "scale": 1, "from": [0.4, -9.51]}
@@ -1157,7 +1128,6 @@ export default {
     },
     "pontremoli": {
       "edits": {
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.3, -3.5], "turn": 0, "scale": 1, "from": [-10.62, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.3, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.95, -3.6]},
         "furniture/television#1": {"pos": [-8.75, 0.238, -4.8], "turn": -3.1416, "scale": 1, "from": [-8.75, -4.8]},
@@ -1179,7 +1149,6 @@ export default {
       "edits": {
         "furniture/bed#1": {"pos": [-11.1, 0.23, -9], "turn": -3.1416, "scale": 1, "from": [-11.1, -8.55]},
         "furniture/television#1": {"pos": [-8.8, 0.238, -4.8], "turn": -3.1416, "scale": 1, "from": [-8.8, -4.8]},
-        "town/detail#4": {"pos": [-14.175, 0.06, -4], "turn": 0, "scale": [0.854, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.66, -3.5]},
         "furniture/nightstand#1": {"pos": [-8.9, 0.23, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-8.95, 0.88, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
@@ -1203,7 +1172,6 @@ export default {
         "furniture/kitchen-sink#1": {"pos": [-6.9, 1.16, -5.7], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.3, 1.131, -5.6], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4.05, 0.235, -5.5], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.54, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.3, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.87, -3.38]}
       },
@@ -1211,7 +1179,6 @@ export default {
     },
     "hue": {
       "edits": {
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/kitchen-cabinets#1": {"pos": [-6.3, 0.23, -5.5], "turn": 0, "scale": [0.913, 1, 1], "from": [-5.8, -5.3]},
         "furniture/kitchen-sink#1": {"pos": [-6.9, 1.16, -5.5], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.3, 1.131, -5.4], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
@@ -1239,7 +1206,6 @@ export default {
         "furniture/toilet#1": {"pos": [-5.1, 0.23, -10.4], "turn": 0, "scale": 1, "from": [-5.1, -7.2]},
         "furniture/vanity#1": {"pos": [-4.3, 0.238, -10.3], "turn": 0, "scale": 1, "from": [-4.3, -9.58]},
         "furniture/laundry-machine#1": {"pos": [-1.7, 0.23, -9.9], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.66, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-10, -3.6]},
         "furniture/kitchen-cabinets#1": {"pos": [-6.4, 0.23, -5.298], "turn": 0, "scale": [0.815, 1, 1], "from": [-5.8, -5.3]},
@@ -1256,7 +1222,6 @@ export default {
         "furniture/bed#1": {"pos": [-11.3, 0.23, -8.8], "turn": 0, "scale": 1, "from": [-10.95, -8.55]},
         "furniture/nightstand#1": {"pos": [-9.1, 0.23, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -9.28]},
         "furniture/table-lamp#1": {"pos": [-9.1, 0.88, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -9.3]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.1, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.51, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.85, -3.6]},
         "furniture/television#1": {"pos": [-8.65, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.65, -4.8]}
@@ -1273,7 +1238,6 @@ export default {
         "furniture/kitchen-sink#1": {"pos": [-6.6, 1.16, -5.4], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.2, 1.131, -5.4], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.54, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.87, -3.38]},
         "furniture/television#1": {"pos": [-8.7, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.67, -4.58]},
@@ -1283,7 +1247,6 @@ export default {
     },
     "mandawa": {
       "edits": {
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.66, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.3, 0.23, -3.4], "turn": 0, "scale": 1, "from": [-10, -3.6]},
         "furniture/bed#1": {"pos": [-11.1, 0.23, -9.1], "turn": 0, "scale": 1, "from": [-11.1, -8.55]},
@@ -1302,7 +1265,6 @@ export default {
         "furniture/table-lamp#1": {"pos": [-9.1, 0.88, -10.5], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
         "furniture/television#1": {"pos": [-8.6, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.8, -4.58]},
         "furniture/laundry-machine#1": {"pos": [-2, 0.23, -9.8], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.66, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.8, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-10, -3.38]}
       },
@@ -1314,7 +1276,6 @@ export default {
         "furniture/table-lamp#1": {"pos": [-8.95, 0.88, -10.3], "turn": 0, "scale": 1, "from": [-8.95, -9.3]},
         "furniture/bed#1": {"pos": [-11.075, 0.23, -8.9], "turn": 0, "scale": 1, "from": [-11.07, -8.55]},
         "furniture/laundry-machine#1": {"pos": [-1.7, 0.23, -9.7], "turn": 0, "scale": 1, "from": [-1.7, -9.61]},
-        "town/detail#4": {"pos": [-14.125, 0.06, -4], "turn": 0, "scale": [0.896, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.64, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.4, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.97, -3.38]},
         "furniture/television#1": {"pos": [-8.775, 0.238, -5], "turn": -3.1416, "scale": 1, "from": [-8.77, -4.58]}
@@ -1327,7 +1288,6 @@ export default {
         "furniture/television#1": {"pos": [-8.625, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.62, -4.58]},
         "furniture/nightstand#1": {"pos": [-9.5, 0.23, -10.5], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-9.5, 0.88, -10.6], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
-        "town/detail#4": {"pos": [-14.2, 0.06, -4], "turn": 0, "scale": [0.833, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-10.9, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.49, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.3, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.83, -3.38]},
         "furniture/toilet#1": {"pos": [-5.1, 0.23, -10.2], "turn": 0, "scale": 1, "from": [-5.1, -7.2]},
@@ -1348,7 +1308,6 @@ export default {
         "furniture/television#1": {"pos": [-8.675, 0.238, -4.9], "turn": -3.1416, "scale": 1, "from": [-8.67, -4.58]},
         "furniture/nightstand#1": {"pos": [-9.4, 0.23, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.63]},
         "furniture/table-lamp#1": {"pos": [-9.3, 0.88, -10.4], "turn": 0, "scale": 1, "from": [-8.95, -7.65]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-11.2, 0.23, -3.28], "turn": 0, "scale": 1, "from": [-10.54, -3.28]},
         "furniture/coffee-table#1": {"pos": [-10.5, 0.23, -3.38], "turn": 0, "scale": 1, "from": [-9.87, -3.38]},
         "furniture/storage-shelf#1": {"pos": [0.8, 0.23, -9.512], "turn": 0, "scale": 1, "from": [0.4, -9.51]},
@@ -1370,7 +1329,6 @@ export default {
         "furniture/kitchen-sink#1": {"pos": [-7.2, 1.16, -5.315], "turn": 0, "scale": 1, "from": [-6.3, -5.32]},
         "furniture/cooktop#1": {"pos": [-5.4, 1.131, -5.281], "turn": 0, "scale": 1, "from": [-4.82, -5.28]},
         "furniture/refrigerator#1": {"pos": [-4, 0.235, -5.4], "turn": 0, "scale": 1, "from": [-4.05, -4.08]},
-        "town/detail#4": {"pos": [-14.15, 0.06, -4], "turn": 0, "scale": [0.875, 1, 1], "from": [-14, -4]},
         "furniture/sofa#1": {"pos": [-10.9, 0.23, -3.5], "turn": 0, "scale": 1, "from": [-10.59, -3.5]},
         "furniture/coffee-table#1": {"pos": [-10.2, 0.23, -3.6], "turn": 0, "scale": 1, "from": [-9.93, -3.6]}
       },

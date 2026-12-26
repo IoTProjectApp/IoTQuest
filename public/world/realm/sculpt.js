@@ -34,6 +34,32 @@ export const MATTER = {
   lake: 24,
 };
 const CLEAR = 20;
+// The longest fall there is, in seconds: how a fall's points carry their time (waterfall()).
+export const FALL_SECONDS = 5;
+// A line of points made into a smooth one, with `n` steps between each two.
+function smoothLine(points, n) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [a, b, c, d] = [-1, 0, 1, 2].map(
+      (k) => points[Math.max(0, Math.min(points.length - 1, i + k))],
+    );
+    for (let j = 0; j < n; j++) {
+      const t = j / n;
+      out.push(
+        b.map(
+          (v, k) =>
+            v +
+            0.5 *
+              t *
+              (c[k] -
+                a[k] +
+                t * (2 * a[k] - 5 * v + 4 * c[k] - d[k] + t * (3 * (v - c[k]) + d[k] - a[k]))),
+        ),
+      );
+    }
+  }
+  return [...out, points.at(-1)];
+}
 
 const TAU = Math.PI * 2;
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
@@ -135,6 +161,8 @@ export class Sculptor {
     this.lights = [];
     // Pieces that turn, rise or swing on their own: { matrix, motion, sculptor }.
     this.parts = [];
+    // Where water lands: [x, y, z, width, which way it runs in x and z, how far it dropped].
+    this.falls = [];
     // How brightly plants shine by themselves (scenes.js: magic).
     this.shine = 1;
     // Columns: x axis, y axis, z axis, origin.
@@ -219,7 +247,7 @@ export class Sculptor {
       m[2] * x + m[5] * y + m[8] * z + m[11],
     ];
   }
-  point(p, n, shade = 1, sway = this.look.sway, phase = this.look.phase) {
+  point(p, n, shade = 1, sway = this.look.sway, phase = this.look.phase, extra = 0) {
     const m = this.m,
       { kind, r, g, b, glow } = this.look,
       { position, normal, color, matter } = this.out;
@@ -234,7 +262,7 @@ export class Sculptor {
       m[2] * n[0] + m[5] * n[1] + m[8] * n[2],
     );
     color.push(r * shade, g * shade, b * shade, glow * 255);
-    matter.push(kind, sway * 255, phase * 255, 0);
+    matter.push(kind, sway * 255, phase * 255, extra * 255);
   }
   light(x, y, z, power = 1, reach = 7) {
     this.lights.push([...this.place([x, y, z]), power, reach]);
@@ -882,39 +910,53 @@ export class Sculptor {
         side = unit(cross(out, [Math.sin(spin), 0.3, Math.cos(spin)])),
         along = unit(cross(side, out)),
         s = size * (0.7 + rand() * 0.6),
-        tip = c.map((v, k) => v + along[k] * s + out[k] * s * 0.15),
-        tail = c.map((v, k) => v - along[k] * s * 0.6),
-        left = c.map((v, k) => v + side[k] * s * 0.42 + out[k] * s * 0.12),
-        right = c.map((v, k) => v - side[k] * s * 0.42 + out[k] * s * 0.12);
+        // [along the leaf, across it, up from it]: folded a little along its middle, and arched.
+        at = (l, w, up) =>
+          c.map((v, k) => v + along[k] * s * l + side[k] * s * w + out[k] * s * up),
+        tip = at(1, 0, -0.06),
+        tail = at(-0.6, 0, -0.04),
+        halves = [1, -1].map((h) => ({
+          // Each half of the blade catches the light its own way.
+          n: unit(out.map((v, k) => v - side[k] * h * 0.38)),
+          low: at(-0.12, 0.38 * h, 0.14),
+          high: at(0.42, 0.33 * h, 0.12),
+        }));
       this.paint(kind, [cr * shade, cg * shade, cb * shade], { sway, phase: rand(), glow });
-      this.tri(tail, left, tip, { n: out });
-      this.tri(tail, tip, right, { n: out });
+      for (const { n, low, high } of halves)
+        if (s > 0.2) {
+          this.tri(tail, low, high, { n, shades: [0.8, 1, 1] });
+          this.tri(tail, high, tip, { n, shades: [0.8, 1, 1.12] });
+        } else this.tri(tail, at(0.1, n === halves[0].n ? 0.42 : -0.42, 0.12), tip, { n });
     }
     return this;
   }
   // A strand of small glowing leaves hanging from (x, y, z), swinging more towards its end.
   strand(x, y, z, length, color, { seed = 1, glow = 0.9, size = 0.13 } = {}) {
     const rand = dice(seed * 733 + x * 91 + z * 57),
-      count = Math.round(length / (size * 0.95)),
+      count = Math.round(length / (size * 0.62)),
       phase = rand();
     for (let i = 0; i < count; i++) {
       const v = i / count,
         yy = y - v * length,
-        a = i * 2.4,
-        s = size * (1.15 - v * 0.55),
+        a = i * 2.4 + rand() * 0.5,
+        s = size * (0.9 - v * 0.45) * (0.8 + rand() * 0.4),
         dx = Math.sin(a) * s,
-        dz = Math.cos(a) * s;
-      this.paint('petal', color, { glow: glow * this.shine * (0.55 + 0.45 * rand()), phase });
-      const n = unit([dx, 0.2, dz]);
-      for (const p of [
-        [x, yy, z],
-        [x + dx + dz * 0.5, yy - s * 0.6, z + dz - dx * 0.5],
-        [x + dx * 0.6, yy - s * 1.5, z + dz * 0.6],
-        [x, yy, z],
-        [x + dx * 0.6, yy - s * 1.5, z + dz * 0.6],
-        [x + dx - dz * 0.5, yy - s * 0.6, z + dz + dx * 0.5],
-      ])
-        this.point(p, n, 1, v * 0.9 + 0.05, phase);
+        dz = Math.cos(a) * s,
+        shade = 0.7 + rand() * 0.45;
+      this.paint('petal', color, { glow: glow * this.shine * (0.35 + 0.45 * rand()), phase });
+      // A slim leaf, arching out and down, in two halves folded along the middle.
+      const stalk = [x, yy, z],
+        tip = [x + dx * 0.85, yy - s * 1.55, z + dz * 0.85];
+      for (const h of [1, -1]) {
+        const n = unit([dx + dz * h * 0.6, 0.35 * s, dz - dx * h * 0.6]),
+          edge = [x + dx * 0.62 + dz * 0.4 * h, yy - s * 0.6, z + dz * 0.62 - dx * 0.4 * h];
+        for (const [p, k] of [
+          [stalk, 0.75],
+          [edge, 1],
+          [tip, 1.1],
+        ])
+          this.point(p, n, shade * k, v * 0.9 + 0.05, phase);
+      }
     }
     return this;
   }
@@ -966,39 +1008,59 @@ export class Sculptor {
         const a = ((i + turn) / count) * TAU + seed,
           s = Math.sin(a),
           c = Math.cos(a),
+          // Along a petal: how far out, how high, half its width. Narrow where it leaves the heart,
+          // full past the middle, its pointed tip curling over.
           rows = [
-            [0.03, 0, 0.04],
-            [0.32, 0.52, 0.2],
-            [0.7, 0.86, 0.24],
-            [1, 0.8, 0.02],
-          ].map(([out, up, half]) =>
+            [0.03, 0, 0.035],
+            [0.17, 0.34, 0.1],
+            [0.38, 0.64, 0.19],
+            [0.62, 0.84, 0.225],
+            [0.84, 0.88, 0.16],
+            [1, 0.74, 0.012],
+          ].map(([out, up, half], j) =>
             [-half, 0, half].map((side) => [
               x + (s * out * reach + c * side) * r,
-              y + r * (0.85 + up * lift * 0.7 + Math.abs(side) * 0.5),
+              // The edges stand up from the middle, and wave.
+              y +
+                r *
+                  (0.85 +
+                    up * lift * 0.7 +
+                    Math.abs(side) * 0.62 +
+                    side * 0.22 * Math.sin(j * 2.1 + i * 1.7 + seed)),
               z + (c * out * reach - s * side) * r,
             ]),
-          );
-        for (let j = 0; j < 3; j++)
+          ),
+          glow = [0.8, 0.42, 0.22, 0.15, 0.13, 0.2];
+        for (let j = 0; j < rows.length - 1; j++)
           for (let k = 0; k < 2; k++) {
             const q = [rows[j][k], rows[j][k + 1], rows[j + 1][k + 1], rows[j + 1][k]],
-              n = [-s * 0.4, 0.85, -c * 0.4],
-              glow = [0.95, 0.7, 0.5, 0.55];
-            for (const [p, g] of [
-              [q[0], j],
-              [q[1], j],
-              [q[2], j + 1],
-              [q[0], j],
-              [q[2], j + 1],
-              [q[3], j + 1],
+              tilt = k ? -0.42 : 0.42,
+              n = unit([-s * 0.45 + c * tilt, 0.85, -c * 0.45 - s * tilt]);
+            // Paler down the middle, deeper at the edges.
+            for (const [p, g, edge] of [
+              [q[0], j, !k],
+              [q[1], j, k],
+              [q[2], j + 1, k],
+              [q[0], j, !k],
+              [q[2], j + 1, k],
+              [q[3], j + 1, !k],
             ]) {
-              this.paint('petal', j === 0 && g === 0 ? heart : color, {
+              this.paint('petal', g === 0 ? heart : color, {
                 glow: glow[g] * Math.max(0.12, this.shine),
                 sway,
                 phase,
               });
-              this.point(p, n);
+              this.point(p, n, edge ? 0.78 : 1.05);
             }
           }
+        // A stamen with its pollen beside each petal of the inner ring.
+        if (count === 5) {
+          const tip = [x + s * r * 0.2, y + r * 1.5, z + c * r * 0.2];
+          this.paint('petal', '#fff2c0', { glow: 0.25, sway, phase });
+          this.tube([[x, y + r * 0.86, z], tip], r * 0.012, 3);
+          this.paint('petal', '#f2a93b', { glow: 0.35, sway, phase });
+          this.prism(tip[0], tip[1], tip[2], 5, r * 0.03, r * 0.018, r * 0.06);
+        }
       }
     return this;
   }
@@ -1144,37 +1206,58 @@ export class Sculptor {
       }
     return this;
   }
-  // Falling water following a line of points; w: how wide.
+  // Falling water following a line of points; w: how wide. A body of water with a thinner veil
+  // thrown a little further out in front of it. Each point carries how far across it is, how long
+  // ago what is there left the top (in FALL_SECONDS), and how far down the whole fall it is, so that
+  // the water can be seen to gather speed (realm-shaders.js).
   waterfall(points, w, { color = '#4fc3ff', glow = 0.6, turn = 0 } = {}) {
     const c = Math.cos(turn),
       s = Math.sin(turn),
-      phase = Math.abs(Math.sin(points[0][0] * 1.3 + points[0][2]));
+      across = w > 2 ? 8 : 4,
+      line = smoothLine(points, points.length > 5 ? 3 : 4),
+      top = Math.max(...line.map((p) => p[1])),
+      peak = line.findIndex((p) => p[1] === top),
+      // Seconds before or after the water is at its highest, falling freely.
+      since = line.map((p, k) => Math.sqrt((top - p[1]) / 4.9) * (k < peak ? -1 : 1)),
+      foot = line.at(-1);
     this.paint('fall', color, { glow });
-    for (let i = 0; i < points.length - 1; i++)
-      for (let j = 0; j < 4; j++) {
-        const at = (k, e) => {
-          const p = points[k],
-            u = e / 4 - 0.5,
-            wide = w * (1 + (k / points.length) * 0.35),
-            bulge = (0.25 - u * u) * w * 0.35;
-          return [p[0] + c * u * wide + s * bulge, p[1], p[2] - s * u * wide + c * bulge];
-        };
-        for (const [k, e] of [
-          [i, j],
-          [i + 1, j],
-          [i + 1, j + 1],
-          [i, j],
-          [i + 1, j + 1],
-          [i, j + 1],
-        ])
-          this.point(
-            at(k, e),
-            unit([s, 0.25, c]),
-            1,
-            e / 4,
-            (k / (points.length - 1)) * 0.999 + phase * 0,
-          );
-      }
+    for (const [veil, wider, forward] of w > 2
+      ? [
+          [0, 1, 0],
+          [1, 0.86, 0.09],
+        ]
+      : [[0, 1, 0]])
+      for (let i = 0; i < line.length - 1; i++)
+        for (let j = 0; j < across; j++) {
+          const at = (k, e) => {
+            const p = line[k],
+              down = k / (line.length - 1),
+              u = e / across - 0.5,
+              wide = w * wider * (1 + down * 0.35),
+              bulge = (0.25 - u * u) * w * 0.35 + forward * w * Math.sqrt(down);
+            return [p[0] + c * u * wide + s * bulge, p[1], p[2] - s * u * wide + c * bulge];
+          };
+          for (const [k, e] of [
+            [i, j],
+            [i + 1, j],
+            [i + 1, j + 1],
+            [i, j],
+            [i + 1, j + 1],
+            [i, j + 1],
+          ])
+            this.point(
+              at(k, e),
+              unit([s, 0.25, c]),
+              1 - veil * 0.5,
+              e / across,
+              Math.min(1, (since[k] - since[0]) / FALL_SECONDS),
+              k / (line.length - 1),
+            );
+        }
+    // Where it lands, for its spray (realm-view.js): the place, its width, the way it runs, its drop.
+    const [fx, fy, fz] = this.place(foot),
+      [ox, , oz] = this.place([foot[0] + s, foot[1], foot[2] + c]);
+    this.falls.push([fx, fy, fz, w, ox - fx, oz - fz, top - foot[1]]);
     return this;
   }
 

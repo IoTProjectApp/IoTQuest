@@ -256,6 +256,8 @@ export function buildStreetNetwork(layout, { roads, walks, handedness = 1 }) {
     roadList = layout.roads.filter((r) => byId[r.a] && byId[r.b] && r.a !== r.b),
     segments = [],
     crossings = [],
+    // The ids of those that cross no street.
+    alongPavement = new Set(),
     corners = {},
     // What each lane node is (the nodes themselves stay plain { id, x, z }).
     laneInfo = [],
@@ -316,6 +318,8 @@ export function buildStreetNetwork(layout, { roads, walks, handedness = 1 }) {
             occupants: new Set(),
           };
         crossings.push(crossing);
+        // No street leaves the junction on this side: people walk along the pavement there.
+        if (!at.arm.to) alongPavement.add(crossing.id);
         walks.edge(a, b, { crossing });
         walks.edge(b, a, { crossing });
       }
@@ -438,7 +442,7 @@ export function buildStreetNetwork(layout, { roads, walks, handedness = 1 }) {
         roads.edge(start.id, end.id, { junction: j.id, axis, turn: !straight, points });
       }
   }
-  return { junctions, segments, crossings };
+  return { junctions, segments, crossings, alongPavement };
 }
 // The way round a roundabout from an incoming lane to an outgoing one: onto the circle, round it
 // (anticlockwise seen from above where traffic drives on the right, clockwise on the left) and off.

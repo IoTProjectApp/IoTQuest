@@ -1,5 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { LAYERS, TILE_METRES, LAYER } from './detail-textures.js';
+import { NOISE, SKY } from './shader-parts.js';
+import { CLOTH } from './soft-shapes.js';
+import { TANK, WATER, WAVES } from './water-shaders.js';
+
+export { NOISE, SKY };
 
 // Shaders for the detailed renderer (world-renderer-detailed.js). Light is worked out in linear,
 // high-range values and only turned into screen colours at the very end (COMPOSITE), together with
@@ -16,31 +21,6 @@ export const LIGHT_POOL = 30,
   // The pictures on screens, one number each from here on.
   SCREEN = 40;
 export const SCREENS = ['code', 'chart', 'tv', 'pulse'];
-
-export const NOISE = `
-float hash2(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
-float noise2(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
-}`;
-
-// The sky's colour in a direction, without its clouds: also what shiny things reflect and what
-// distance fades towards.
-export const SKY = `
-uniform vec3 uZenith;
-uniform vec3 uHorizon;
-uniform vec3 uSunGlow;
-uniform vec3 uSun;
-vec3 skyColor(vec3 d) {
-  float h = clamp(d.y, 0.0, 1.0);
-  vec3 c = mix(uZenith, uHorizon, pow(1.0 - h, 3.6));
-  float s = max(0.0, dot(d, uSun));
-  return c + uSunGlow * (pow(s, 5.0) * 0.16 * (1.0 - h * 0.6) + pow(s, 90.0) * 0.5);
-}`;
 
 // Pastel map greens become the deeper, varied green of real turf; dry ground stays dry.
 const TURF = `
@@ -145,7 +125,7 @@ uniform mat4 uViewProjection;
 uniform float uCelestial;
 #endif
 out vec3 vNormal; out vec3 vWorld; out vec3 vLocal; out vec3 vLocalNormal; out vec3 vUnit;
-flat out vec4 vColor; flat out vec3 vMaterial; flat out vec3 vSize; flat out vec3 vSlope;
+flat out vec4 vColor; flat out vec3 vMaterial; flat out vec3 vSize; flat out vec3 vSlope; flat out vec2 vTurn;
 void main() {
   vec3 size = vec3(iModel0.w, iModel1.w, iModel2.w);
   mat4 model = mat4(vec4(iModel0.xyz, 0.0), vec4(iModel1.xyz, 0.0), vec4(iModel2.xyz, 0.0), iModel3);
@@ -169,6 +149,28 @@ void main() {
   world.xyz += vec3(0.6, 0.35, -0.5) * flutter * uWind * 0.016;
   vUv = uv;
   #endif
+  #ifndef LEAVES
+  // Leaves on their own stalks nod in the wind; house plants stir from the top.
+  if (abs(iMaterial.x - 13.0) < 0.5 && iMaterial.y > 2.0) {
+    float phase = iModel3.x * 3.1 + iModel3.z * 2.3;
+    float nod = sin(uTime * 1.7 + phase) + 0.5 * sin(uTime * 3.9 + phase * 1.7);
+    if (iMaterial.y > 3.0) {
+      float up = position.y + 0.5;
+      world.xz += vec2(nod, sin(uTime * 1.2 + phase + position.x * 3.0)) * up * up * 0.012;
+    } else {
+      world.y += nod * (0.2 + 0.8 * uWind) * 0.035 * max(size.x, size.z) * (position.x + 0.5);
+      world.xz += vec2(0.8, 0.6) * nod * uWind * 0.02 * max(size.x, size.z);
+    }
+  }
+  // Curtains stir from the hem up, in a draught that comes and goes.
+  if (abs(iMaterial.x - 6.0) < 0.5 && iMaterial.y > 5.0 && iMaterial.y < 6.0) {
+    float loose = 0.5 - position.y, along = size.x > size.z ? position.x * size.x : position.z * size.z;
+    float draught = (0.4 + 0.6 * uWind) * (0.6 + 0.4 * sin(uTime * 0.31 + iModel3.x));
+    float swing = sin(uTime * 1.25 + along * 1.7 + iModel3.z) + 0.4 * sin(uTime * 2.3 + along * 3.1);
+    vec3 out_of = size.x > size.z ? iModel2.xyz / max(iModel2.w, 1e-4) : iModel0.xyz / max(iModel0.w, 1e-4);
+    world.xyz += normalize(out_of) * swing * loose * loose * draught * 0.055;
+  }
+  #endif
   vec3 squared = size * size;
   squared = mix(squared, vec3(1.0), step(squared, vec3(0.0)));
   vWorld = world.xyz; vLocal = position * size; vUnit = position; vSize = size;
@@ -176,6 +178,8 @@ void main() {
   vNormal = (model * vec4(normal / squared, 0.0)).xyz;
   // How steeply each of the object's own axes runs downhill (roof tiles follow the fall).
   vSlope = abs(vec3(iModel0.y, iModel1.y, iModel2.y)) / max(size, vec3(1e-4));
+  // Which way the object's own x axis points.
+  vTurn = normalize(iModel0.xz + vec2(1e-6, 0.0));
   vColor = iColor; vMaterial = iMaterial;
   #ifdef DEPTH
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * world;
@@ -270,7 +274,8 @@ void main() {
   vec2 uv = clip.xy * 0.5 + 0.5;
   if (max(abs(clip.x), abs(clip.y)) > 0.99) return;
   vec4 ground = textureLod(uGround, uv, 0.0);
-  if (ground.a < -50.0) return;
+  // Nor where the picture shows nothing at all, such as the realm's own land.
+  if (ground.a < -50.0 || ground.r + ground.g + ground.b <= 0.0) return;
   float tall = (0.045 + 0.055 * seed + 0.03 * noise2(at * 0.8)) * keep * (1.0 - uSnowCover * 0.6);
   float t = position.y;
   float gust = sin(uTime * 1.7 + at.x * 0.7 + at.y * 0.45) + 0.4 * sin(uTime * 4.1 + seed * 6.0);
@@ -328,7 +333,7 @@ precision highp int;
 precision highp sampler2DArray;
 precision highp sampler2DShadow;
 in vec3 vNormal; in vec3 vWorld; in vec3 vLocal; in vec3 vLocalNormal; in vec3 vUnit;
-flat in vec4 vColor; flat in vec3 vMaterial; flat in vec3 vSize; flat in vec3 vSlope;
+flat in vec4 vColor; flat in vec3 vMaterial; flat in vec3 vSize; flat in vec3 vSlope; flat in vec2 vTurn;
 out vec4 outColor;
 #define uSurface vMaterial.x
 uniform vec3 uSunLight;
@@ -337,6 +342,7 @@ uniform vec3 uAmbientGround;
 uniform vec3 uEye;
 uniform float uTime;
 uniform float uWet;
+uniform float uRain;
 uniform float uSnowCover;
 uniform float uHaze;
 uniform float uFogOffset;
@@ -405,6 +411,9 @@ vec3 screenPicture(int kind, vec2 p, vec3 tint, float seed) {
   return vec3(0.004, 0.018, 0.020) + vec3(0.25, 1.0, 0.45) * trace * 1.6 + vec3(0.25, 0.7, 1.0) * breath * 1.2;
 }
 vec3 ambient(vec3 n) { return mix(uAmbientGround, uAmbientSky, n.y * 0.5 + 0.5); }
+uniform float uWind;
+${WAVES}
+${WATER}
 void main() {
   vec3 colour = pow(vColor.rgb, vec3(2.2));
   if (uCelestial > 0.5) {
@@ -448,31 +457,14 @@ void main() {
   #else
   vec3 a = abs(vLocalNormal), w = abs(N);
   if (kind == 7) {
-    // Water: two sets of ripples; the sky does the rest.
-    if (N.y > 0.5) {
-      vec2 p = vWorld.xz;
-      float t = uTime;
-      vec2 s = vec2(noise2(p * 2.1 + vec2(t * 0.55, t * 0.3)) - noise2(p * 2.1 + vec2(0.35 + t * 0.55, t * 0.3)),
-        noise2(p * 2.1 + vec2(t * 0.55, t * 0.3)) - noise2(p * 2.1 + vec2(t * 0.55, 0.35 + t * 0.3)));
-      vec2 q = p * 5.6 - vec2(t * 0.8, -t * 0.62);
-      s += 0.55 * vec2(noise2(q) - noise2(q + vec2(0.35, 0.0)), noise2(q) - noise2(q + vec2(0.0, 0.35)));
-      N = normalize(N + vec3(s.x, 0.0, s.y) * 0.34 / (1.0 + away * 0.02));
-    }
-    // Pools are clear over pale tiles, with light rippling on the bottom; rivers are dark and green.
-    float clear = smoothstep(0.24, 0.40, luminance);
-    vec2 c1 = vWorld.xz * 1.7 + vec2(uTime * 0.22, uTime * 0.13), c2 = vWorld.xz * 2.3 - vec2(uTime * 0.17, -uTime * 0.2);
-    float lines = pow(1.0 - abs(noise2(c1) + noise2(c2) - 1.0), 9.0);
-    vec3 pool = colour * vec3(0.95, 1.10, 0.82) * (0.62 + lines * 0.75 / (1.0 + away * 0.012));
-    vec3 river = mix(colour * vec3(0.16, 0.30, 0.28), vec3(0.008, 0.030, 0.030), 0.55);
-    if (uRealm > 0.5) {
-      // Lit from within, brightest where the ripples meet.
-      river = mix(river + vec3(0.10, 0.16, 0.17) * lines, vec3(0.012, 0.085, 0.17) + vec3(0.03, 0.34, 0.62) * lines, uShine);
-      own_light = vec3(0.02, 0.26, 0.55) * (0.22 + lines * 1.5) * uShine;
-    }
-    colour = mix(river, pool, clear);
-    own_light *= 1.0 - clear * 0.6;
-    rough = 0.07;
-  } else if (kind == 8) {
+    // (The underside of a see-through surface would cover its top, and its rim would outline it.)
+    float style = floor(vMaterial.y), deep = fract(vMaterial.y) * 10.0;
+    if (N.y < -0.5 || (N.y < 0.5 && style > 0.5 && style < ${TANK}.0 - 0.5)) discard;
+    vec4 seen = N.y > 0.5 && style != ${TANK}.0 ? water(colour, face, V, away, alpha, style, deep) : upright(N, V, alpha, style);
+    outColor = vec4(max(seenThroughAir(seen.rgb, V, away, vWorld.y), vec3(0.0)), seen.a);
+    return;
+  }
+  if (kind == 8) {
     colour *= 0.35;
     rough = 0.05;
   } else if (kind >= ${SCREEN}) {
@@ -492,15 +484,30 @@ void main() {
     int layer = clamp(kind, 0, ${LAYERS - 1});
     vec2 uv, span;
     vec2 fall = vec2(0.0);
+    float stave = 0.5, joined = 0.0;
     if (a.y >= a.x && a.y >= a.z) { uv = vLocal.xz; span = vSize.xz; fall = vSlope.xz; }
     else if (a.x > a.z) { uv = vLocal.zy; span = vSize.zy; }
     else { uv = vLocal.xy; span = vSize.xy; }
     bool flatFace = w.y > 0.72;
     bool grounded = kind == 1 || kind == 11 || kind == 12;
-    if (kind == 2) {
+    bool bark = kind == 2 && vMaterial.y > 2.0;
+    if (bark) {
+      rough = 0.95;
+    } else if (kind == 2) {
       // Grain runs along the longer side; wide floors are laid in boards.
       if (span.y > span.x) uv = uv.yx;
       if (flatFace && min(span.x, span.y) > 1.7) layer = ${LAYER.BOARDS};
+      else {
+        // No two pieces are cut from the same place, and wide ones are planks glued side by side.
+        float piece = hash2(floor(vSize.xz * 50.0) + floor(vSize.y * 50.0) * 7.0), wide = min(span.x, span.y);
+        stave = piece;
+        if (wide > 0.4) {
+          float across = uv.y / 0.135 + piece, nth = floor(across), at_edge = abs(fract(across) - 0.5);
+          stave = hash2(vec2(nth, piece * 37.0));
+          joined = smoothstep(0.5 - max(fwidth(across), 0.012), 0.5, at_edge);
+        }
+        uv += vec2(stave * 5.0, floor(stave * 7.0) * 0.31);
+      }
     } else if (kind == 4) {
       if (flatFace) { uv = vWorld.xz; if (min(span.x, span.y) > 1.1) layer = ${LAYER.PAVING}; }
     } else if (kind == 9) {
@@ -581,11 +588,98 @@ void main() {
       // White tiles are never quite white, and a wide floor of them wears unevenly.
       colour *= tone * (0.60 + mid * 0.10 + small * 0.05);
       rough = mix(0.24, 0.85, mask);
+    } else if (kind == 6) {
+      float style = floor(vMaterial.y);
+      rough = 0.93;
+      // Threads are for looking at closely; further off they would run together into a grid.
+      float threads = 1.0 - smoothstep(1.2, 4.5, away);
+      colour *= mix(1.0, tone, 0.25 + 0.75 * threads);
+      slope *= threads;
+      if (style == ${CLOTH.rug}.0) {
+        // A woven rug: a border of bands and small steps round a field of diamonds, with a fringe.
+        vec2 p = vLocal.xz, half_size = vSize.xz * 0.5;
+        if (half_size.x > half_size.y) { p = p.yx; half_size = half_size.yx; }
+        vec2 in_from = half_size - abs(p);
+        if (in_from.y < 0.055 && fwidth(p.x) < 0.0045 && fract(p.x / 0.017) > 0.62) discard;
+        float inset = min(in_from.x, in_from.y - 0.055);
+        float along = in_from.x < in_from.y - 0.055 ? p.y : p.x;
+        vec3 dye = colour * vec3(0.40, 0.33, 0.36), warm = colour * vec3(0.86, 0.55, 0.40);
+        float soft_edge = max(fwidth(inset), 0.002) * 0.7 + 0.002;
+        #define BAND(a, b) (smoothstep(a - soft_edge, a + soft_edge, inset) - smoothstep(b - soft_edge, b + soft_edge, inset))
+        colour = mix(colour, dye, BAND(0.05, 0.075));
+        colour = mix(colour, warm, BAND(0.09, 0.27));
+        float step_up = abs(fract(along / 0.18) - 0.5) * 0.18;
+        colour = mix(colour, dye, BAND(0.09, 0.27) * smoothstep(-0.004, 0.004, step_up - abs(inset - 0.18) + 0.012));
+        colour = mix(colour, dye, BAND(0.285, 0.31));
+        if (inset > 0.31) {
+          vec2 q = vec2(p.x + p.y * 0.62, p.x - p.y * 0.62) / 0.46;
+          vec2 f = abs(fract(q) - 0.5);
+          float line = max(f.x, f.y), wide = fwidth(q.x) + 0.012;
+          colour = mix(colour, warm, 0.85 * smoothstep(0.455 - wide, 0.455, line));
+          colour = mix(colour, dye, 0.9 * (1.0 - smoothstep(0.10, 0.10 + wide, line)));
+          colour = mix(colour, warm, 1.0 - smoothstep(0.045, 0.045 + wide, line));
+        }
+        if (in_from.y < 0.055) colour *= 0.82;
+        colour *= 0.86 + 0.28 * noise2(p * 260.0) * smoothstep(9.0, 3.0, away) + 0.10 * noise2(p * vec2(3.0, 40.0));
+        strength = 0.8;
+      } else if (style >= 2.0) {
+        // Shallow folds in the cloth, more of them near the seams than on a full face.
+        vec3 half_size = vSize * 0.5, along = abs(vLocal) / max(half_size, vec3(1e-4));
+        float least = min(vSize.x, min(vSize.y, vSize.z));
+        int thin = vSize.x == least ? 0 : vSize.y == least ? 1 : 2;
+        float edge = 0.0;
+        for (int i = 0; i < 3; i++) if (i != thin) edge = max(edge, along[i]);
+        if (style < ${CLOTH.curtain}.0) {
+          // Drawn out along the longer side, as cloth pulls.
+          vec2 pull = span.x > span.y ? vec2(3.2, 7.5) : vec2(7.5, 3.2);
+          vec2 c = uv * pull + vSize.xz * 7.0 + vLocal.yy;
+          float e = 0.35;
+          #define CREASE(v) (noise2(v) * 0.7 + noise2((v) * 2.3 + 9.0) * 0.3)
+          float here = CREASE(c);
+          vec2 push = vec2(CREASE(c + vec2(e, 0.0)), CREASE(c + vec2(0.0, e))) - here;
+          float amount = style == ${CLOTH.cover}.0 ? 0.55 : mix(0.12, 0.45, smoothstep(0.35, 0.95, edge));
+          slope -= push * amount;
+          colour *= 1.0 + (here - 0.5) * amount * 0.22;
+        }
+        if (style == ${CLOTH.cushion}.0) {
+          // Piping round the edge where the panels are sewn together.
+          float from_seam = abs(abs(vLocal[thin]) - half_size[thin] * (least > 0.13 ? 0.56 : 0.0));
+          float side = 1.0 - smoothstep(0.35, 0.8, abs(normalize(vLocalNormal / vSize)[thin]));
+          float cord = 1.0 - smoothstep(0.004, 0.0065, from_seam), groove = 1.0 - smoothstep(0.006, 0.013, from_seam);
+          float seen = side * smoothstep(12.0, 5.0, away);
+          colour *= 1.0 - seen * (groove * 0.38 - cord * 0.46);
+          cavity *= 1.0 - seen * (groove - cord) * 0.4;
+        } else if (style == ${CLOTH.pillow}.0) {
+          colour *= 1.0 - 0.30 * (1.0 - smoothstep(0.0, 0.05, along[thin])) * smoothstep(0.8, 1.0, edge);
+        } else if (style == ${CLOTH.curtain}.0) {
+          // Light comes through, less where it gathers.
+          through = 0.45;
+          colour *= 0.94 + 0.06 * smoothstep(-0.5, 0.45, vUnit.y);
+          if (vUnit.y < -0.5 + 0.04 / vSize.y) colour *= 0.86;
+        }
+      }
+      // Cloth has a nap: it lightens where it is seen edge on.
+      colour *= 1.0 + 0.45 * pow(1.0 - clamp(dot(face, V), 0.0, 1.0), 3.0);
+    } else if (bark) {
+      // Ridges run up the trunk, broken across here and there, with moss on the shaded side.
+      float round_it = atan(vLocal.z, vLocal.x) / 6.2832, girth = max(vSize.x, vSize.z);
+      float ridges = max(6.0, floor(girth * 60.0));
+      #define BARK(a, h) abs(noise2(vec2((a) * ridges + noise2(vec2((a) * 6.0, (h) * 3.0)) * 2.2, (h) * 5.0 + 11.0)) * 2.0 - 1.0)
+      float here = BARK(round_it, vLocal.y), e = 0.12;
+      vec2 push = vec2(BARK(round_it + e / ridges, vLocal.y), BARK(round_it, vLocal.y + 0.02)) - here;
+      float close_by = smoothstep(26.0, 7.0, away);
+      vec3 round_way = normalize(cross(vec3(0.0, 1.0, 0.0), N) + vec3(1e-4, 0.0, 0.0));
+      N = normalize(N - (round_way * push.x * 0.9 + vec3(0.0, 1.0, 0.0) * push.y * 0.5) * close_by);
+      colour *= mix(0.86, 0.50 + here * 0.95, 0.35 + 0.65 * close_by);
+      colour = mix(colour, vec3(0.10, 0.14, 0.045), 0.45 * smoothstep(0.45, 0.8, noise2(vLocal.xy * 4.0 + vLocal.zy)) * smoothstep(1.6, 0.1, vWorld.y));
+      cavity = 0.55 + 0.45 * smoothstep(0.0, 0.5, here);
+      strength = 0.0;
     } else if (kind == 2) {
       // Grain deepens the colour towards the reds and browns.
       colour *= mix(vec3(0.70, 0.60, 0.50), vec3(1.04, 1.0, 0.94), clamp((tone - 0.76) / 0.4, 0.0, 1.0)) * (0.92 + small * 0.12);
       rough = clamp(rough + 0.06 - mask * 0.05, 0.3, 1.0);
       if (layer == ${LAYER.BOARDS}) colour *= mix(0.8, 1.15, clamp(tone * 0.7, 0.0, 1.0));
+      else colour *= (0.93 + stave * 0.13) * (1.0 - joined * 0.28);
     } else {
       colour *= tone;
       // Painted road markings wear thin under the traffic.
@@ -609,7 +703,7 @@ void main() {
           slope = cobble.xy * 2.0 - 1.0; at = vWorld.xz / 2.1; rough = 0.46; strength = 1.2;
         }
       } else if (vMaterial.z > -0.5 && (kind == 3 || kind == 4 || kind == 10)) colour *= uWalls * (1.05 - 0.12 * clamp(light_grey * 2.0, 0.0, 1.0));
-      else if (kind == 0 && face.y > 0.9 && vWorld.y < 0.25) {
+      else if (kind == 0 && vColor.a > 0.99 && face.y > 0.9 && vWorld.y < 0.25 && max(vSize.x, vSize.z) > 0.3) {
         if (vSize.y < 0.06 && light_grey > 0.10) { colour = uMarks * (0.35 + 0.3 * tone); rough = 0.4; }
         else colour *= uWalls * 0.8;
       }
@@ -625,6 +719,21 @@ void main() {
     colour *= 1.0 - up * (0.42 + hollow * 0.25);
     rough = mix(rough, mix(0.34, 0.05, hollow), up * (kind == 1 ? 0.45 : 0.92));
     N = normalize(mix(N, face, up * hollow * 0.94));
+    // Rings spread where drops land, on the puddles most.
+    float splash = uRain * up * mix(0.22, 1.0, hollow) * smoothstep(26.0, 9.0, away);
+    if (splash > 0.01 && kind != 1 && kind != 9) {
+      vec2 push = vec2(0.0);
+      for (int i = 0; i < 3; i++) {
+        vec2 q = vWorld.xz * 3.1 + float(i) * vec2(0.37, 0.71), cell = floor(q);
+        float seed = hash2(cell + float(i) * 19.0), age = uTime * 1.35 + seed * 7.0, turn = floor(age);
+        age -= turn;
+        if (hash2(cell + turn * 3.7 + float(i)) > uRain) continue;
+        vec2 from = fract(q) - 0.5 - (vec2(hash2(cell + turn), hash2(cell + turn + 5.0)) - 0.5) * 0.4;
+        float r = length(from), ring = r - age * 0.34;
+        push += from / max(r, 1e-3) * sin(ring * 52.0) * smoothstep(0.09, 0.0, abs(ring)) * (1.0 - age) * (1.0 - age);
+      }
+      N = normalize(N + vec3(push.x, 0.0, push.y) * splash * 0.55);
+    }
   }
   #endif
   if (uSnowCover > 0.01 && outdoors) {
@@ -709,7 +818,6 @@ void main() {
     alpha *= inside * inside * inside;
     light = ambient(vec3(0.0, 1.0, 0.0)) * 1.1 + uSunLight * 0.10;
   }
-  if (kind == 7) alpha = clamp(alpha + (1.0 - alpha) * pow(1.0 - nv, 4.0), 0.0, 1.0);
 
   light = mix(light, pow(vColor.rgb, vec3(2.0)) * uGlow, glow) + own_light;
 
@@ -890,6 +998,17 @@ void main() {
     hidden += f * f * max(0.0, dot(v, n) - 0.012 * uRadius - depth * 0.0012) / (sqrt(vv) * 0.9 + uRadius * 0.04);
   }
   float open = clamp(1.0 - hidden * 2.3 / float(TAPS), 0.0, 1.0);
+  // Closer in again, for the dark line where a thing stands on the ground.
+  float tight = uRadius * 0.28, near_by = max(reach * 0.28, uPixel.y * 2.5), touching = 0.0;
+  const int CLOSE = 7;
+  for (int i = 0; i < CLOSE; i++) {
+    float t = (float(i) + 0.7) / float(CLOSE), a = turn + 2.0 + t * 6.2832 * 2.0;
+    vec2 q = vUv + vec2(cos(a) * uTan.y / uTan.x, sin(a)) * near_by * t;
+    vec3 v = place(q, eyeDepth(q)) - p;
+    float vv = dot(v, v), f = max(0.0, 1.0 - vv / (tight * tight));
+    touching += f * max(0.0, dot(v, n) - 0.02 * tight - depth * 0.0012) / (sqrt(vv) + tight * 0.05);
+  }
+  open *= clamp(1.0 - touching * 1.5 / float(CLOSE), 0.35, 1.0);
   outColor = vec4(mix(open, 1.0, smoothstep(uFade * 0.6, uFade, depth)), depth, 0.0, 1.0);
 }`;
 export const OCCLUSION_BLUR = `${SCREEN_HEAD}

@@ -13,13 +13,13 @@ import { makeGear } from './three-gear.js';
 //   head, neck, spine and forearm bones;
 // - shoes are recoloured like the top and trousers;
 // - badge: painted onto a copy of the shirt's texture, on the left of the chest.
-// Everything is worked out from the model's pieces, bones and skin weights, so any Mixamo
-// character can wear it. Materials, textures and shapes are made once per model and shared.
+// Everything is worked out from the model's pieces, bones and skin weights, so any rigged
+// character with the same bones can wear it. Materials, textures and shapes are made once per model and shared.
 
-// Mixamo names each piece; a jacket or hoodie is worn over the shirt, so it is the one shown.
-const OUTER = /Suit|Hoodie|Sweater|Cloth/i,
+// Each piece is named for what it is; a jacket or jumper is worn over the shirt, so it is the one shown.
+const OUTER = /Suit|Hoodie|Sweater|Jacket|Cloth/i,
   SHIRT = /Shirt/i,
-  BOTTOM = /Pants|Shorts/i;
+  BOTTOM = /Pants|Shorts|Skirt/i;
 const LUMA = [0.2126, 0.7152, 0.0722];
 // The hats built by moreHat (the cap, hard hat and beanie are built by hat itself).
 const MORE_HATS = new Set([
@@ -31,7 +31,7 @@ const MORE_HATS = new Set([
   'headscarf',
   'turban',
 ]);
-// Mixamo's names for shoes.
+// Names for shoes.
 const SHOES = /Shoe|Boot|Sneaker|Footwear/i;
 const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -817,10 +817,10 @@ function measureBody(root, meshes) {
       z: (z0 + z1) / 2,
       radius: Math.max(x1 - x0, z1 - z0) / 2 + 0.012,
     };
-    // The eyes: about 42% of the way down from the crown to the neck joint; the face's front there
-    // is the furthest forward point beside (not on) the nose.
+    // The eyes: where their bones are, or about 42% of the way down from the crown to the neck
+    // joint; the face's front there is the furthest forward point beside (not on) the nose.
     if (neck) {
-      const eyeY = top - (top - neck.y) * 0.42,
+      const eyeY = bone('LeftEye')?.y ?? top - (top - neck.y) * 0.42,
         band = head.filter(
           (v) => Math.abs(v.y - eyeY) < 0.02 && Math.abs(v.x - result.head.x) > 0.022,
         ),
@@ -936,6 +936,8 @@ function meanLuminance(piece) {
   for (let i = 0; i < uv.count; i += step) {
     // glTF textures are not flipped: v = 0 is the top row.
     const at = (wrap(uv.getY(i)) * size + wrap(uv.getX(i))) * 4;
+    // (Clear parts of hair and lashes have no colour.)
+    if (data[at + 3] < 90) continue;
     sum += LUMA.reduce((s, w, c) => s + w * linear(data[at + c] / 255), 0);
     n++;
   }

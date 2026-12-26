@@ -1,3 +1,4 @@
+import { addVeranda } from './veranda.js';
 import { buildFeedStation, updateFeedStation } from './farm-feed-station.js';
 import { buildFarmHomeLane } from './farm-home-access.js';
 import { buildFarmPondGarden } from './farm-pond-garden.js';
@@ -15,35 +16,23 @@ const PADDOCKS = {
 };
 
 export function buildFarm(l, m) {
-  const { box, cylinder, sphere, mesh, roof, pitchedRoof, beam } = m;
+  const { box, cylinder, sphere, mesh, pitchedRoof, beam } = m;
   m.animals = [];
   const farm = (m.farm = { style: l.style, obstacles: [] });
-  const front = -1,
-    pasture = { dairy: '#8fb865', sheep: '#b4b877', orchard: '#9cba6d', horse: '#a3b56f' }[l.style];
+  const pasture = { dairy: '#8fb865', sheep: '#b4b877', orchard: '#9cba6d', horse: '#a3b56f' }[
+    l.style
+  ];
   // ---- Homestead on the property ----
-  for (let y = 0.35; y <= 1.45; y += 0.18)
-    for (const [start, end] of [
-      [-13.1, -2.7],
-      [0.5, 1.4],
-    ])
-      box((start + end) / 2, y, front + 0.06, end - start, 0.05, 0.06, '#d8cfb8');
   pitchedRoof(l.accent, { pitch: l.style === 'sheep' ? 0.4 : 0.5, ridge: '#5f5a55' });
   const verandaDepth = l.style === 'sheep' ? 2.2 : 1.5;
-  roof(
-    'box',
-    [-5.85, 1.55, front + verandaDepth / 2],
-    [15, 0.08, verandaDepth + 0.2],
-    l.accent,
-    [0.12, 0, 0],
-  );
-  for (let x = -12.8; x <= 1.3; x += 2.35)
-    if (x < -2.7 || x > 0.5) cylinder(x, 0.78, front + verandaDepth, 0.06, 1.55, '#f1ece0');
-  if (l.style === 'horse')
-    for (const [start, end] of [
-      [-13.1, -2.7],
-      [0.5, 1.4],
-    ])
-      box((start + end) / 2, 0.35, front + 0.08, end - start, 0.5, 0.1, '#a19883'); // stone base
+  addVeranda(m, { depth: verandaDepth, roof: l.accent, post: '#f1ece0' });
+  m.front = {
+    door: { dairy: '#8f3a30', sheep: '#4f6470', orchard: '#3f5a44', horse: '#2f3f4d' }[l.style],
+    frame: '#f7f2e4',
+    boards: '#d8cfb8',
+    // Stone up to the sills.
+    plinth: l.style === 'horse' ? '#a19883' : null,
+  };
   // ---- Land and paddocks around the property ----
   box(0, -0.53, 0, 72, 1, 64, '#a3b278');
   box(0, -0.045, 0, 71.8, 0.1, 63.8, pasture);

@@ -10,6 +10,7 @@
 import * as THREE from '../../../public/vendor/three.module.min.js';
 import {
   BUILT_IN_MODELS,
+  HIPS_HEIGHT,
   IMPORTED_MODELS,
   MODEL_NAME,
 } from '../../../public/people/character-models.js';
@@ -40,10 +41,8 @@ export const NEEDED = [
 ];
 // Bones that help (the chest for aprons and ties, the toes for walking) but can be done without.
 export const HELPFUL = ['Spine2', 'LeftToeBase', 'RightToeBase'];
-// The game's people stand with their hips this high (metres) in their rest pose, as its clips do.
-export const HIPS_HEIGHT = 0.977;
 // How tall the game's people are (metres), to compare a model's own height with.
-const GAME_HEIGHT = 1.75;
+const GAME_HEIGHT = 1.71;
 
 // A bone's name as the game's skeleton has it: 'mixamorig:Hips', 'mixamorig7Hips',
 // 'mixamorig_Hips', 'Armature|Hips', 'Hips_01' and a Ready Player Me 'Hips' all become
@@ -83,8 +82,7 @@ function pieceName(name) {
   return name;
 }
 
-// A piece's material as the game's people have theirs (as scripts/convert-mixamo.mjs makes
-// them). One with no picture keeps its colour, which the renderer otherwise turns white (Mixamo's
+// A piece's material as the game's people have theirs (as scripts/people makes them). One with no picture keeps its colour, which the renderer otherwise turns white (Mixamo's
 // grey would darken its pictures).
 const standards = new WeakMap();
 function standard(m) {

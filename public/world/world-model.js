@@ -13,6 +13,9 @@ const VARIANT_COLOURS = {
     timber: ['#8d6a4a', '#73563b', '#a4825f'],
   },
 };
+// The top of the house's outside walls, where its roofs start. The walls themselves are built low, to
+// look into the rooms; house-front.js closes them up to here while nobody is looking inside.
+export const WALL_TOP = 2.75;
 export function createWorldModel(variant = {}) {
   const objects = [],
     colliders = [],
@@ -50,29 +53,69 @@ export function createWorldModel(variant = {}) {
     roofs.push(m);
     return m;
   };
+  // Part of the outside of the house that would hide the rooms: gone entirely while they are open.
+  const facade = (shape, pos, size, color, extra = {}) =>
+    Object.assign(roof(shape, pos, size, color, extra.rotation), extra, {
+      cutawayOpacity: 0,
+      cutawayFacade: true,
+    });
   // House footprint shared by every destination: x -13.1..1.4, z -11..-1.
   const HOUSE = { x: -5.85, z: -6, w: 14.5, d: 10 };
-  // Two pitched panels meeting at a ridge along the length of the house.
+  // The colour of the house's walls, which the gable ends share.
+  const wallColour = () => shell.walls.find((w) => w.id === 'left')?.parts[0]?.color || '#f1e5cc';
+  // Two pitched panels meeting at a ridge along x (or along z), with the walls closed up under them
+  // at both ends. Over the whole house unless given a footprint; `top` is the walls it stands on.
   const pitchedRoof = (
     color,
-    { pitch = 0.42, eaveY = 1.72, overhang = 0.4, ridge = null } = {},
+    {
+      pitch = 0.42,
+      overhang = 0.4,
+      ridge = null,
+      x = HOUSE.x,
+      z = HOUSE.z,
+      w = HOUSE.w,
+      d = HOUSE.d,
+      top = WALL_TOP,
+      along = 'x',
+      ends = [-1, 1],
+    } = {},
   ) => {
-    const run = HOUSE.d / 2 + overhang,
+    const turned = along === 'z',
+      half = (turned ? w : d) / 2,
+      long = (turned ? d : w) + overhang * 2,
+      run = half + overhang,
       length = run / Math.cos(pitch),
-      rise = run * Math.tan(pitch);
+      rise = run * Math.tan(pitch),
+      eaveY = top + 0.07 - overhang * Math.tan(pitch);
     for (const side of [-1, 1])
+      if (turned)
+        roof('box', [x + (side * run) / 2, eaveY + rise / 2, z], [length, 0.12, long], color, [
+          0,
+          0,
+          -side * pitch,
+        ]);
+      else
+        roof('box', [x, eaveY + rise / 2, z + (side * run) / 2], [long, 0.12, length], color, [
+          side * pitch,
+          0,
+          0,
+        ]);
+    const peak = half * Math.tan(pitch);
+    for (const end of ends) {
+      const at = (turned ? d : w) / 2;
       roof(
-        'box',
-        [HOUSE.x, eaveY + rise / 2, HOUSE.z + (side * run) / 2],
-        [HOUSE.w + overhang * 2, 0.12, length],
-        color,
-        [side * pitch, 0, 0],
-      );
+        'gable',
+        turned ? [x, top + peak / 2, z + end * at] : [x + end * at, top + peak / 2, z],
+        [half * 2, peak, 0.2],
+        wallColour(),
+        turned ? [0, 0, 0] : [0, Math.PI / 2, 0],
+      ).gableEnd = true;
+    }
     if (ridge)
       roof(
         'box',
-        [HOUSE.x, eaveY + rise + 0.04, HOUSE.z],
-        [HOUSE.w + overhang * 2, 0.12, 0.3],
+        [x, eaveY + rise + 0.04, z],
+        turned ? [0.3, 0.12, long] : [long, 0.12, 0.3],
         ridge,
       );
     return eaveY + rise;
@@ -85,14 +128,18 @@ export function createWorldModel(variant = {}) {
       z = HOUSE.z,
       w = HOUSE.w + 0.3,
       d = HOUSE.d + 0.3,
-      y = 1.74,
+      y = WALL_TOP + 0.08,
       parapet = null,
     } = {},
   ) => {
-    roof('box', [x, y, z], [w, 0.14, d], color);
+    // Rendered smooth, not tiled.
+    const render = { flatRoof: true, surface: 'plaster' };
+    Object.assign(roof('box', [x, y, z], [w, 0.14, d], color), render);
     if (parapet) {
-      for (const dz of [-d / 2, d / 2]) roof('box', [x, y + 0.2, z + dz], [w, 0.3, 0.16], parapet);
-      for (const dx of [-w / 2, w / 2]) roof('box', [x + dx, y + 0.2, z], [0.16, 0.3, d], parapet);
+      for (const dz of [-d / 2, d / 2])
+        Object.assign(roof('box', [x, y + 0.2, z + dz], [w, 0.3, 0.16], parapet), render);
+      for (const dx of [-w / 2, w / 2])
+        Object.assign(roof('box', [x + dx, y + 0.2, z], [0.16, 0.3, d], parapet), render);
     }
   };
   const cylinder = (x, y, z, r, h, color, extra = {}) =>
@@ -165,19 +212,14 @@ export function createWorldModel(variant = {}) {
   const pathColour = VARIANT_COLOURS.path[variant.path] || null;
   for (const [x, z, w, d, c, y = 0.035] of [
     [0, 5, 2.1, 15.5, '#dfd4b1'],
-    [-4.6, 0.2, 9.2, 1.9, '#dfd4b1'],
+    // Along the front of the house, past the living-room and kitchen doors.
+    [-5.6, 0.2, 11.6, 1.9, '#dfd4b1'],
     [7, -0.2, 14, 1.6, '#ded2ae'],
     [8.1, 3.5, 1.15, 7.2, '#ddd0ac', 0.045],
     [9.8, -5.1, 1.4, 7.5, '#dfd4b1'],
   ]) {
     tag('garden/path#');
-    box(x, y, z, w, 0.1, d, pathColour || c);
-  }
-  tag('garden/stepping-stones');
-  for (let i = 0; i < 11; i++) {
-    box(0.15 * Math.sin(i), 0.1, 10 - i * 1.12, 1.18, 0.1, 0.66, i % 2 ? '#ece4cd' : '#e3d8be', {
-      rotation: [0, ((i % 3) - 1) * 0.13, 0],
-    });
+    box(x, y, z, w, 0.1, d, pathColour || c, variant.path === 'brick' ? { surface: 'brick' } : {});
   }
   tag();
   // Six rooms, tiled floors, traversable doorways and low cutaway walls.
@@ -192,12 +234,17 @@ export function createWorldModel(variant = {}) {
   box(-5.8, 0.07, -6, 14.9, 0.2, 10.4, '#e9ddc6');
   for (const [name, x, z, c] of rooms) {
     const firstPart = objects.length;
-    box(x, 0.18, z, 4.58, 0.09, 4.8, c);
+    // What the detailed renderer lays there: boards in the rooms to sit and sleep in, tiles where it
+    // gets wet, bare concrete in the garage.
+    const flooring = { 'Living room': 'boards', Bedroom: 'boards', Garage: null }[name];
+    box(x, 0.18, z, 4.58, 0.09, 4.8, c, { flooring: flooring === undefined ? 'tiles' : flooring });
     const tiled = variant.design && !['Bathroom', 'Utility room', 'Garage'].includes(name);
     // Designed floors cover these default plank lines, so only draw them on plain floors.
     if (!tiled)
       for (let i = 0; i < 4; i++) {
-        box(x - 1.7 + i * 1.15, 0.233, z, 0.025, 0.006, 4.7, '#e9dfc855');
+        box(x - 1.7 + i * 1.15, 0.233, z, 0.025, 0.006, 4.7, '#e9dfc855', {
+          floorLine: true,
+        });
       }
     dynamic[name] = { x, z };
     if (tiled) {
@@ -219,7 +266,11 @@ export function createWorldModel(variant = {}) {
             0.008,
             4.6 / rows - 0.012,
             colours[(i + j) % 2],
-            { rounded: false, interiorFloor: true },
+            {
+              rounded: false,
+              interiorFloor: true,
+              flooring: timber ? 'boards' : 'tiles',
+            },
           );
     }
     shell.rooms.push({ id: name, x, z, parts: objects.slice(firstPart) });
@@ -230,8 +281,9 @@ export function createWorldModel(variant = {}) {
   shellWall('middle-left', 'middle', 'left', 'divider-left', [door(-10.5)], 0.95, () =>
     wallH(-13.1, -8.2, -6, -10.5, 0.95),
   );
-  shellWall('middle-centre', 'middle', 'divider-left', 'divider-right', [door(-5.8)], 0.95, () =>
-    wallH(-8.2, -3.4, -6, -5.8, 0.95),
+  // No doorway behind the kitchen bench: the bathroom is reached from the rooms either side.
+  shellWall('middle-centre', 'middle', 'divider-left', 'divider-right', [], 0.95, () =>
+    wallH(-8.2, -3.4, -6, null, 0.95),
   );
   shellWall('middle-right', 'middle', 'divider-right', 'right', [door(-1.1)], 0.95, () =>
     wallH(-3.4, 1.4, -6, -1.1, 0.95),
@@ -318,6 +370,7 @@ export function createWorldModel(variant = {}) {
   for (const x of [8.7, 11]) {
     tag('garden/greenhouse-bed#');
     box(x, 0.38, -7.2, 1.45, 0.42, 3.4, '#b99468');
+    box(x, 0.59, -7.2, 1.25, 0.03, 3.2, '#746a47', { surface: 'soil' });
     for (let i = 0; i < 3; i++) plant(x, -8.35 + i * 1.12, 0.75, 0.59);
   }
   // Tank, inlet pipe, visible water volume, pump, and irrigation pipes.
@@ -355,7 +408,7 @@ export function createWorldModel(variant = {}) {
   for (const x of [6, 9.25, 12.5]) box(x, 0.52, 4.4, 0.065, 0.07, 6.6, '#718671');
   // Path lanterns; light emission is controlled only by installed modules.
   for (const [x, z] of [
-    [-6.4, 0.9],
+    [-7.7, 1.6],
     [-3.3, 1.6],
     [-1.1, 4.3],
     [1.35, 6.8],
@@ -363,20 +416,28 @@ export function createWorldModel(variant = {}) {
   ]) {
     tag('garden/lantern#');
     cylinder(x, 0.55, z, 0.055, 1.05, '#65735c');
-    box(x, 1.2, z, 0.34, 0.42, 0.34, '#62725d');
-    lamps.push(box(x, 1.2, z, 0.24, 0.3, 0.24, '#e3d1a1'));
-    mesh('cone', [x, 1.51, z], [0.46, 0.2, 0.46], '#57694f');
+    // Open on every side, for the light to come out.
+    for (const y of [1.02, 1.385]) box(x, y, z, 0.32, 0.035, 0.32, '#3f4d40');
+    for (const [dx, dz] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ])
+      box(x + dx * 0.14, 1.2, z + dz * 0.14, 0.026, 0.35, 0.026, '#3f4d40');
+    lamps.push(box(x, 1.2, z, 0.2, 0.31, 0.2, '#e3d1a1'));
+    mesh('cone', [x, 1.49, z], [0.46, 0.18, 0.46], '#3f4d40');
     shadow(x, z, 0.55, 0.55);
   }
   // Fence (post-and-rail, white pickets, a stone wall, a hedge or farm wire) and the entrance gate
   // (openable through student output).
-  const fencePost = (x, z, alongX) => {
+  const fencePost = (x, z, alongX, width = 1.5) => {
     tag('garden/fence#');
     const first = objects.length;
-    const run = alongX ? [1.45, 0.12] : [0.12, 1.45];
+    const run = alongX ? [width - 0.05, 0.12] : [0.12, width - 0.05];
     switch (variant.fence) {
       case 'picket':
-        for (let k = -2; k <= 2; k++)
+        for (let k = width < 1 ? -1 : -2; k <= (width < 1 ? 1 : 2); k++)
           box(
             x + (alongX ? k * 0.29 : 0),
             0.55,
@@ -393,14 +454,14 @@ export function createWorldModel(variant = {}) {
           x,
           0.42,
           z,
-          alongX ? 1.5 : 0.45,
+          alongX ? width : 0.45,
           0.84,
-          alongX ? 0.45 : 1.5,
+          alongX ? 0.45 : width,
           (x + z) % 3 > 1.4 ? '#a9a291' : '#b8b09d',
         );
         break;
       case 'hedge':
-        sphere(x, 0.65, z, 0.85, (x * 7 + z) % 2 > 1 ? '#6f9a5a' : '#78a262');
+        sphere(x, 0.65, z, width < 1 ? 0.48 : 0.85, (x * 7 + z) % 2 > 1 ? '#6f9a5a' : '#78a262');
         break;
       case 'wire':
         box(x, 0.6, z, 0.11, 1.2, 0.11, '#8c7458');
@@ -418,6 +479,8 @@ export function createWorldModel(variant = {}) {
     fencePost(i, 11.55, true);
   }
   for (const x of [-15.5, 15.5]) for (let z = -11.7; z < 12; z += 1.5) fencePost(x, z, false);
+  // The short lengths that bring the front fence up to the gate posts.
+  for (const side of [-1, 1]) fencePost(side * 1.93, 11.55, true, 0.7);
   tag('garden/gate');
   dynamic.gate = box(-0.75, 0.68, 11.55, 1.45, 1.12, 0.12, '#b7996d');
   dynamic.gate.anchor = [-1.5, 0, 11.55];
@@ -486,8 +549,8 @@ export function createWorldModel(variant = {}) {
   } else if (variant.feature === 'swing') {
     for (const dx of [-1.1, 1.1])
       for (const dz of [-0.5, 0.5])
-        beam([fx + dx, 0, fz + dz * 1.6], [fx + dx, 2.1, fz], 0.08, '#c0563f');
-    box(fx, 2.1, fz, 2.4, 0.09, 0.09, '#c0563f');
+        beam([fx + dx, 0, fz + dz * 1.6], [fx + dx, 2.1, fz], 0.08, '#c0563f').surface = 'plain';
+    box(fx, 2.1, fz, 2.4, 0.09, 0.09, '#c0563f', { surface: 'plain' });
     for (const dx of [-0.45, 0.45]) {
       box(fx + dx, 1.35, fz, 0.02, 1.5, 0.02, '#8a8f91');
       box(fx + dx, 0.6, fz, 0.6, 0.05, 0.3, '#e0c060');
@@ -621,6 +684,7 @@ export function createWorldModel(variant = {}) {
     dynamic,
     rain,
     roof,
+    facade,
     pitchedRoof,
     flatRoof,
     mesh,

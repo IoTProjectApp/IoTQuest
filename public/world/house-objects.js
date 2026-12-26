@@ -51,7 +51,10 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
         cylinder(x + dx, top - h / 2, z + dz, 0.045, h, c, { roughness: 0.55 });
   };
   const metal = { roughness: 0.25 },
-    fabric = { roughness: 1 };
+    fabric = { roughness: 1 },
+    // `soft` is how the detailed renderer shapes it (soft-shapes.js).
+    cushion = { ...fabric, soft: 'cushion' },
+    pillow = { ...fabric, soft: 'pillow' };
   const faucet = (x, y, z) => {
     cylinder(x, y + 0.15, z, 0.026, 0.3, '#b9c7ca', metal);
     cylinder(x, y + 0.29, z + 0.075, 0.025, 0.15, '#b9c7ca', {
@@ -71,15 +74,15 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
   footprint(-11, -8.55, 2.55, 3);
   legs(-11, -8.55, 2.2, 2.6, 0.45, 0.22);
   round(-11, 0.51, -8.55, 2.55, 0.22, 3, '#957354');
-  round(-11, 0.75, -8.5, 2.45, 0.28, 2.85, '#f5efe3', fabric);
-  round(-11, 0.94, -7.98, 2.49, 0.16, 1.94, '#829b91', fabric);
-  round(-11, 1.035, -8.82, 2.5, 0.065, 0.28, '#b6c8be', fabric);
+  round(-11, 0.75, -8.5, 2.45, 0.28, 2.85, '#f5efe3', cushion);
+  round(-11, 0.94, -7.98, 2.49, 0.16, 1.94, '#829b91', { ...fabric, soft: 'cover' });
+  round(-11, 1.035, -8.82, 2.5, 0.065, 0.28, '#b6c8be', { ...fabric, soft: 'fold' });
   for (const x of [-11.53, -10.47]) {
     round(x, 0.99, -9.38, 0.96, 0.24, 0.58, '#fff5e3', {
-      ...fabric,
+      ...pillow,
       rotation: [0, 0, x < -11 ? -0.06 : 0.06],
     });
-    round(x, 1.09, -10.03, 1.24, 0.83, 0.17, '#a5907c', fabric);
+    round(x, 1.09, -10.03, 1.24, 0.83, 0.17, '#a5907c', cushion);
   }
   use('nightstand');
   footprint(-8.95, -9.3, 0.65, 0.7);
@@ -97,17 +100,17 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
   dynamic.blinds = box(-11.5, 1.22, -10.74, 1.42, 0.83, 0.05, '#c6ad83');
 
   use('sofa');
-  box(-10.55, 0.255, -3.5, 3.5, 0.025, 3.1, '#c0b7a6', fabric);
+  box(-10.55, 0.255, -3.5, 3.5, 0.025, 3.1, '#c0b7a6', { ...fabric, soft: 'rug' });
   footprint(-11.8, -3.5, 1, 2.9);
   legs(-11.8, -3.5, 0.75, 2.5, 0.43, 0.2, '#574b42');
-  round(-11.8, 0.53, -3.5, 1.06, 0.22, 2.9, '#8d9690', fabric);
+  round(-11.8, 0.53, -3.5, 1.06, 0.22, 2.9, '#8d9690', cushion);
   for (const z of [-4.3, -3.5, -2.7]) {
-    round(-11.72, 0.74, z, 0.88, 0.23, 0.76, '#e1ded3', fabric);
-    round(-12.12, 1.06, z, 0.25, 0.67, 0.77, '#d0d2c8', { ...fabric, rotation: [0, 0, -0.1] });
+    round(-11.72, 0.74, z, 0.88, 0.23, 0.76, '#e1ded3', cushion);
+    round(-12.12, 1.06, z, 0.25, 0.67, 0.77, '#d0d2c8', { ...cushion, rotation: [0, 0, -0.1] });
   }
-  for (const z of [-4.82, -2.18]) round(-11.76, 0.89, z, 1.12, 0.54, 0.22, '#c3c9bd', fabric);
-  round(-11.89, 1.03, -3.94, 0.24, 0.4, 0.43, '#a0b5a7', { ...fabric, rotation: [0.12, 0, -0.2] });
-  round(-11.88, 1.01, -2.91, 0.24, 0.37, 0.4, '#cbb293', { ...fabric, rotation: [-0.12, 0, -0.2] });
+  for (const z of [-4.82, -2.18]) round(-11.76, 0.89, z, 1.12, 0.54, 0.22, '#c3c9bd', cushion);
+  round(-11.89, 1.03, -3.94, 0.24, 0.4, 0.43, '#a0b5a7', { ...pillow, rotation: [0.12, 0, -0.2] });
+  round(-11.88, 1.01, -2.91, 0.24, 0.37, 0.4, '#cbb293', { ...pillow, rotation: [-0.12, 0, -0.2] });
   use('coffee-table');
   footprint(-9.9, -3.6, 1.2, 0.9);
   legs(-9.9, -3.6, 1, 0.68, 0.76, 0.53);
@@ -167,7 +170,7 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
     const back = x < -6.1 ? x - 0.27 : x + 0.27;
     for (const z of [-2.73, -2.27]) cylinder(back, 1.02, z, 0.026, 0.53, '#806750');
     round(back, 1.15, -2.5, 0.075, 0.31, 0.58, '#bca488');
-    round(x, 0.866, -2.5, 0.53, 0.055, 0.53, '#a8b4a7', fabric);
+    round(x, 0.866, -2.5, 0.53, 0.055, 0.53, '#a8b4a7', cushion);
   }
 
   use('bathtub');
@@ -177,7 +180,11 @@ export function buildHouseObjects({ mesh, tag, colliders, dynamic, design }) {
     round(x, 0.63, -8.9, 0.17, 0.57, 2.06, '#f1f2e7', { roughness: 0.28 });
   for (const z of [-9.88, -7.92])
     round(-6.6, 0.63, z, 1.3, 0.57, 0.19, '#f1f2e7', { roughness: 0.28 });
-  round(-6.6, 0.72, -8.9, 0.99, 0.022, 1.77, '#a6cfd2', { opacity: 0.7, roughness: 0.2 });
+  round(-6.6, 0.72, -8.9, 0.99, 0.022, 1.77, '#a6cfd2', {
+    opacity: 0.7,
+    roughness: 0.2,
+    surface: 'water',
+  });
   faucet(-6.6, 0.87, -9.9);
   use('vanity');
   footprint(-4.3, -9.6, 0.75, 0.75);

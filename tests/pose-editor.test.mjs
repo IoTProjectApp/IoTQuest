@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import * as THREE from '../public/vendor/three.module.min.js';
 import {
   JOINTS,
@@ -19,6 +17,7 @@ import {
   checkMade,
   tidyMade,
 } from '../editor/workspaces/character-editor/keyframes.js';
+import { personGlb } from './people-files.mjs';
 import { validClip, importedClips } from '../public/people/character-clips.js';
 import { clipEntry } from '../editor/workspaces/character-editor/clip-import.js';
 
@@ -131,43 +130,38 @@ test('mirroring swaps left and right', () => {
   assert.deepEqual(mirrorPose(mirrored), pose);
 });
 
-test(
-  'mirroring a real pose puts each joint where the other side was',
-  {
-    skip: !existsSync('public/models/people/Kate.glb') && 'character models not downloaded',
-  },
-  async () => {
-    globalThis.self ??= globalThis;
-    const { GLTFLoader } = await import('../public/vendor/three-addons/GLTFLoader.js');
-    const load = async (file) => {
-      const b = await readFile(file);
-      return new GLTFLoader().parseAsync(
-        b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength),
-        '',
-      );
-    };
-    const kate = await load('public/models/people/Kate.glb'),
-      animations = await load('public/models/people/animations.glb');
-    const bones = new Map();
-    kate.scene.traverse((o) => o.isBone && !bones.has(o.name) && bones.set(o.name, o));
-    const pose = poseFromClip(
-      animations.animations.find((a) => a.name === 'Walking'),
-      0.31,
-    ).bones;
-    const place = (p) => {
-      for (const [bone, q] of Object.entries(p)) bones.get(bone)?.quaternion.fromArray(q);
-      kate.scene.updateMatrixWorld(true);
-      return (name) => bones.get('mixamorig' + name).getWorldPosition(new THREE.Vector3());
-    };
-    let at = place(pose);
-    const before = Object.fromEntries(['LeftHand', 'RightFoot', 'Head'].map((n) => [n, at(n)]));
-    at = place(mirrorPose(pose));
-    for (const [name, was] of Object.entries(before)) {
-      const now = at(name.replace(/Left|Right/, (s) => (s === 'Left' ? 'Right' : 'Left')));
-      assert.ok(now.distanceTo(new THREE.Vector3(-was.x, was.y, was.z)) < 0.005, name);
+test('mirroring a real pose puts each joint where the other side was', async () => {
+  globalThis.self ??= globalThis;
+  // (The loader asks whether pictures in WebP can be shown; this test needs only the bones.)
+  globalThis.Image ??= class {
+    height = 1;
+    set src(_) {
+      queueMicrotask(() => this.onload());
     }
-  },
-);
+  };
+  const { GLTFLoader } = await import('../public/vendor/three-addons/GLTFLoader.js');
+  const load = (file) => new GLTFLoader().parseAsync(personGlb(file), '');
+  const kate = await load('Kate'),
+    animations = await load('animations');
+  const bones = new Map();
+  kate.scene.traverse((o) => o.isBone && !bones.has(o.name) && bones.set(o.name, o));
+  const pose = poseFromClip(
+    animations.animations.find((a) => a.name === 'Walking'),
+    0.31,
+  ).bones;
+  const place = (p) => {
+    for (const [bone, q] of Object.entries(p)) bones.get(bone)?.quaternion.fromArray(q);
+    kate.scene.updateMatrixWorld(true);
+    return (name) => bones.get('mixamorig' + name).getWorldPosition(new THREE.Vector3());
+  };
+  let at = place(pose);
+  const before = Object.fromEntries(['LeftHand', 'RightFoot', 'Head'].map((n) => [n, at(n)]));
+  at = place(mirrorPose(pose));
+  for (const [name, was] of Object.entries(before)) {
+    const now = at(name.replace(/Left|Right/, (s) => (s === 'Left' ? 'Right' : 'Left')));
+    assert.ok(now.distanceTo(new THREE.Vector3(-was.x, was.y, was.z)) < 0.005, name);
+  }
+});
 
 test('a made clip is checked before it is built', () => {
   const good = () => newClip(poseFromClip(sourceClip(), 0), { length: 2 });

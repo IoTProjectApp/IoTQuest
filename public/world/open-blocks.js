@@ -1,6 +1,6 @@
 import { pavement } from './street-network.js';
 import { fromWorld } from './world-math.js';
-import { figure, placeFigure, gaitPose, standPose, SKIN } from './figures.js';
+import { figure, placeFigure, gaitPose, standPose, runTo, SKIN } from './figures.js';
 
 // The three northern blocks are free unless a location's terrace or suburb neighbours already
 // live there (see regional-neighbourhood.js); in that case none of these places are built.
@@ -265,7 +265,10 @@ function buildPostOffice({ b, add, sphere, model, furniture }) {
   wall(x1, z0, x1, z1);
   wall(x0, z1, b.x - 1.5, z1);
   wall(b.x + 1.5, z1, x1, z1);
-  add(b.x, 0.2 + h - 0.4, z1, 3, 0.8, 0.2, wallColor, { architectureMesh: true });
+  add(b.x, 0.2 + h - 0.4, z1, 3, 0.8, 0.2, wallColor, {
+    architectureMesh: true,
+    surface: 'plaster',
+  });
   // Red fascia band and shopfront glazing either side of the door.
   add(b.x, 0.2 + h + 0.25, z1 + 0.15, 20.4, 0.5, 0.15, red);
   for (const s of [-1, 1])
@@ -495,20 +498,12 @@ function updateFootball(item, time, reduced) {
     }
     tx = Math.max(b.x - 11.5, Math.min(b.x + 11.5, tx));
     tz = Math.max(b.z - 13, Math.min(b.z + 13, tz));
-    const dx = tx - p.px,
-      dz = tz - p.pz,
-      dist = Math.hypot(dx, dz),
-      step = Math.min(dist, (p.keeper ? 3 : 6.5) * dt);
-    if (dist > 0.01) {
-      p.px += (dx / dist) * step;
-      p.pz += (dz / dist) * step;
-    }
-    const speed = dt > 0 ? step / dt : 0;
-    p.stride += step * 2.4;
-    // Face the run, or the ball when standing; turn smoothly.
-    const want = speed > 0.6 ? Math.atan2(dz, dx) : Math.atan2(bz - p.pz, bx - p.px);
-    const turn = Math.atan2(Math.sin(want - p.facing), Math.cos(want - p.facing));
-    p.facing += turn * Math.min(1, dt * 8);
+    // Facing the run, or the ball when standing.
+    const speed = runTo(p, tx, tz, dt, {
+      top: p.keeper ? 2.2 : 5.4,
+      heading: Math.atan2(bz - p.pz, bx - p.px),
+    });
+    p.stride += speed * dt * 2.4;
     let pose;
     if (p.keeper)
       pose = {

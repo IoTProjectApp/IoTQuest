@@ -1,0 +1,160 @@
+{
+ "hips": 0.9271,
+ "clips": {
+  "Walking": {
+   "duration": 2.267,
+   "loops": true,
+   "stride": 2.575,
+   "strides": 2,
+   "phase": 0.143
+  },
+  "WalkingEasy": {
+   "duration": 2.433,
+   "loops": true,
+   "stride": 2.87,
+   "strides": 2,
+   "phase": 0.734
+  },
+  "FemaleWalk": {
+   "duration": 2.133,
+   "loops": true,
+   "stride": 3.087,
+   "strides": 2,
+   "phase": 0.283
+  },
+  "FemaleWalkEasy": {
+   "duration": 2.467,
+   "loops": true,
+   "stride": 2.241,
+   "strides": 2,
+   "phase": 0.682
+  },
+  "Jogging": {
+   "duration": 0.767,
+   "loops": true,
+   "stride": 2.343,
+   "strides": 1,
+   "phase": 0.829
+  },
+  "Idle": {
+   "duration": 5.333,
+   "loops": true
+  },
+  "IdleLook": {
+   "duration": 6.967,
+   "loops": true
+  },
+  "IdleShift": {
+   "duration": 9.3,
+   "loops": true
+  },
+  "IdleArms": {
+   "duration": 4.833,
+   "loops": true
+  },
+  "Waiting": {
+   "duration": 5.767,
+   "loops": true
+  },
+  "Talking": {
+   "duration": 10.167,
+   "loops": true
+  },
+  "TalkingAsk": {
+   "duration": 4.0,
+   "loops": true
+  },
+  "Listening": {
+   "duration": 5.333,
+   "loops": true
+  },
+  "Wave": {
+   "duration": 3.033,
+   "loops": false
+  },
+  "Handshake": {
+   "duration": 3.667,
+   "loops": false
+  },
+  "Laugh": {
+   "duration": 5.267,
+   "loops": false
+  },
+  "Phone": {
+   "duration": 3.867,
+   "loops": false
+  },
+  "Bow": {
+   "duration": 2.7,
+   "loops": false
+  },
+  "SittingIdle": {
+   "duration": 6.0,
+   "loops": true
+  },
+  "Dribble": {
+   "duration": 1.8,
+   "loops": true
+  },
+  "AirSquat": {
+   "duration": 2.367,
+   "loops": true
+  },
+  "OverheadSquat": {
+   "duration": 2.367,
+   "loops": true
+  },
+  "KettlebellSwing": {
+   "duration": 1.967,
+   "loops": true
+  },
+  "SoccerPass": {
+   "duration": 1.567,
+   "loops": false
+  },
+  "GoalkeeperIdle": {
+   "duration": 4.633,
+   "loops": true
+  },
+  "Breaststroke": {
+   "duration": 1.833,
+   "loops": true
+  },
+  "TreadingWater": {
+   "duration": 3.0,
+   "loops": true
+  },
+  "FightingIdle": {
+   "duration": 3.3,
+   "loops": true
+  },
+  "TakedownAttacker": {
+   "duration": 3.467,
+   "loops": false,
+   "end": [
+    -0.057,
+    0.268
+   ]
+  },
+  "TakedownVictim": {
+   "duration": 3.467,
+   "loops": false,
+   "end": [
+    -0.05,
+    -0.62
+   ]
+  },
+  "GettingUp": {
+   "duration": 4.967,
+   "loops": false,
+   "end": [
+    0.026,
+    -0.046
+   ],
+   "start": [
+    -0.299,
+    -0.038
+   ]
+  }
+ }
+}

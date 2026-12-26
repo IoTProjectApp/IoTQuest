@@ -307,6 +307,31 @@
     gap: 8px;
   }
 }
+/* A world too narrow for its controls in one row: the camera bar keeps to the left, with the place's
+   name over it, and the arrows go above the minimap. (Phones have their own arrangement below.) */
+@media (min-width: 601px) and (max-width: 1360px) {
+  .camera-bar {
+    left: 16px;
+    transform: none;
+  }
+  .camera-bar button:has(span) .icon {
+    display: none;
+  }
+  .map-location {
+    bottom: 64px;
+  }
+  .dpad {
+    right: 16px;
+    bottom: 96px;
+  }
+}
+/* Where the quest's name is in the world (the page is too small for the panel beside it), the way to
+   it goes under the name. */
+@media (min-width: 601px) and (max-width: 1099px), (min-width: 601px) and (max-height: 639px) {
+  .quest-way {
+    top: 72px;
+  }
+}
 @media (max-width: 850px) {
   .travel-layout,
   .play-layout {
@@ -462,6 +487,27 @@
   .world {
     aspect-ratio: 0.92;
   }
+  /* There is no room for the card beside a device, so it stands under the view. */
+  .world:not(:fullscreen):has(.device-card:not([hidden])) {
+    aspect-ratio: auto;
+  }
+  .world:not(:fullscreen):has(.device-card:not([hidden])) #worldCanvas {
+    position: relative;
+    height: auto;
+    aspect-ratio: 0.92;
+  }
+  .world:not(:fullscreen) .device-card:not([hidden]) {
+    position: relative;
+    inset: auto;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .world:not(:fullscreen):has(.device-card:not([hidden])) :is(.camera-bar, .dpad) {
+    display: none;
+  }
   .world-panel .world-tabs {
     width: 100%;
   }
@@ -490,6 +536,9 @@
   .quest-locator,
   .minimap {
     display: none;
+  }
+  .quest-way {
+    top: 56px;
   }
   .map-location {
     top: 16px;

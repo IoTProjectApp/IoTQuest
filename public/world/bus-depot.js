@@ -17,8 +17,10 @@ export function buildBusDepot(model, { b, origin, box }) {
   const prop = (x, y, z, w, h, d, color, extra = {}) =>
     add(x, y, z, w, h, d, color, { recreationFurniture: true, roughness: 0.8, ...extra });
 
-  // Landscaped fenced parcel; a broad paved apron joins the southern gate to the street.
+  // Fenced parcel, paved from side to side for the buses with a strip of green round it; a broad
+  // apron joins the southern gate to the street.
   add(0, 0.015, 0, 28, 0.035, 28, '#91a67f', { surface: 'grass' });
+  add(0, 0.055, 0.3, 26.4, 0.07, 27.4, '#747b79', { surface: 'asphalt' });
   // Stop at the road edge: the town street supplies the remaining width outside the gate.
   prop(0, 0.065, 16, 10.6, 0.07, 4, '#69716f', { surface: 'asphalt' });
   for (const x of [-4.9, 4.9]) prop(x, 0.11, 16, 0.11, 0.025, 4, '#e9dfb9', { surface: 'plain' });

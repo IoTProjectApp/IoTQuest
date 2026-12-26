@@ -21,13 +21,14 @@ import {
   isHousehold,
 } from '../public/people/section-residents.js';
 import { HOME_AREAS } from '../public/world/home-areas.js';
-import { toWorld, fromWorld } from '../public/world/world-math.js';
+import { toWorld, fromWorld, deviceState } from '../public/world/world-math.js';
 import { bridgeX, COURT, LANDMARK_AREA, landmarkPlace } from '../public/world/landmark-places.js';
 import { visitRequest, visitEntry, stepToward } from '../public/people/household-visits.js';
 import { ADC_SIGNALS, ADC_SCALE, outputLevel } from '../public/sim/signals.js';
 import { checkPredictions } from '../public/quests/weather-quests.js';
 import { neededNow, situationReason } from '../public/quests/situation.js';
 import { conversationHTML } from '../public/ui/conversation-view.js';
+import { Turns } from '../public/people/liveliness.js';
 import { readPlayTarget, findPerson, besidePerson } from '../public/game/editor-play.js';
 import { WORLDS, worldSummaries, worldUrl } from '../public/game/custom-worlds.js';
 import { predictionHTML } from '../public/ui/prediction-view.js';
@@ -96,6 +97,15 @@ import { projectFiles, zipFiles } from '../public/game/project-package.js';
 import { isLocationUnlocked, completedQuestCount } from '../public/game/locations.js';
 import { advancedMenu } from '../public/sim/advanced-tools.js';
 import { weatherHTML } from '../public/ui/travel.js';
+import { townMap, mapOffset, MAP_SCALE } from '../public/ui/town-map.js';
+import { questWay, inMetres, onMap } from '../public/ui/quest-way.js';
+import {
+  sensorReading,
+  outputReading,
+  wireRows,
+  controllerRows,
+} from '../public/ui/device-card.js';
+import { wireStates } from '../public/sim/pins.js';
 import { esc, setHTML } from '../public/game/html.js';
 import { sanitizeSaved, sanitizeEvidence } from '../public/game/persistence.js';
 import { highlight } from '../public/sim/syntax-highlight.js';
@@ -343,6 +353,8 @@ function harness(
     matchMedia: (query) => (query.includes('color-scheme') ? themeMedia : { matches: wideScreen }),
     localStorage: { getItem: (k) => storage.get(k), setItem: (k, v) => storage.set(k, v) },
     components,
+    performance,
+    Turns,
     createConversation,
     selectedRequest,
     chooseRequest,
@@ -401,6 +413,18 @@ function harness(
     isLocationUnlocked,
     completedQuestCount,
     advancedMenu,
+    townMap,
+    mapOffset,
+    MAP_SCALE,
+    questWay,
+    inMetres,
+    onMap,
+    sensorReading,
+    outputReading,
+    wireRows,
+    controllerRows,
+    wireStates,
+    deviceState,
     esc,
     setHTML,
     sanitizeSaved,
@@ -491,7 +515,7 @@ function harness(
   });
   vm.runInContext(
     source.replace(/^import [^;]*;\n/gm, '') +
-      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup};',
+      '\nglobalThis.api={attachWorld:w=>{world3d=w;renderSectionResidents()},allAreas,projectWorldLabels,changeView,state,project,mission,selectMission,installDialog,switchTab,testSolution,run,stop,tick,changeBoard,move,code,loadExample,renderCode,renderMission,getOutputs:()=>outputs,getTests:()=>testResults,getPassed:()=>currentPassed,getRunning:()=>running,labState,startFault,exitFault,setClockSpeed,setDifficulty,pauseExecution,stepExecution,resumeExecution,enterLocation,resumeLegacy,returnToGlobe,applyLocalWeather,setWeatherMode,advanceWorld,refreshWeather,missionKey,getPlotSamples:()=>plotSamples,previewImport,exportManifest,startBugHunt,getActiveFault:()=>activeFault,setLayout,giveRoom,showOnMinimap,showDevice,hideDevice,renderCoach,downloadProgress,labContext,exportProject,interact,enterArea,getConversation:()=>activeConversation,getTab:()=>tab,declutterLabels,startFault,importTeacherQuest,questList,boardLink,selectCommunityBuilding,restoreBackup};',
     ctx,
   );
   return {
@@ -2555,6 +2579,122 @@ test('changing destinations from a factory removes old indoor movement bounds', 
   assert.ok(Math.abs(p[0]) < 20 && Math.abs(p[2]) < 20, 'New destination starts at its home');
 });
 
+test('the way to the quest is shown while walking: arrow, distance and a mark on the map', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    $ = (id) => h.document.getElementById(id);
+  h.api.state.travelScreen = false;
+  Object.assign($('minimap'), { clientWidth: 104, clientHeight: 72 });
+  const shop = missions.findIndex((m) => m.area === 'Shop floor');
+  h.api.selectMission(shop);
+  h.api.changeView('world');
+  world.arrive(h.api.state.player);
+  h.api.projectWorldLabels(world);
+  assert.equal($('questWay').hidden, false);
+  assert.equal($('questWayPlace').textContent, 'Shop floor');
+  assert.match($('questWayFar').textContent, /^\d+ m$/);
+  assert.match(
+    $('questWay').attrs['aria-label'],
+    /^Quest: Shop floor, \d+ m, .+\. Go straight there$/,
+  );
+  assert.match($('questWayArrow').style.transform, /^rotate\(\d+deg\)$/);
+  // Off the home's own map, so marked at its edge.
+  h.api.showOnMinimap();
+  assert.equal($('miniQuest').hidden, false);
+  assert.equal($('miniQuest').classList.contains('beyond'), true);
+  assert.equal($('miniQuest').style.left, '97px');
+  // Chosen, it takes them there and keeps the quest.
+  $('questWay').click();
+  assert.equal(world.indoorArea, 'Shop floor');
+  assert.equal(h.api.state.mission, shop);
+  h.api.projectWorldLabels(world);
+  assert.equal($('questWay').hidden, true, 'at work there is no way to show');
+  // Nor in free build, which has nowhere to be.
+  $('freeBtn').click();
+  h.api.changeView('world');
+  h.api.projectWorldLabels(world);
+  assert.equal($('questWay').hidden, true);
+  assert.equal($('miniQuest').hidden, true);
+});
+test('a device chosen in the world is seen close up, with what it reads and how it is wired', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h),
+    $ = (id) => h.document.getElementById(id);
+  h.api.state.travelScreen = false;
+  h.api.project().devices = defaults(['ldr', 'led'], 'ESP32').map((d) =>
+    d.id === 'led' ? { ...d, ground: false } : d,
+  );
+  world.syncDevices(world.getState());
+  h.api.projectWorldLabels(world);
+  assert.equal(h.api.showDevice('pump'), false, 'not installed');
+  assert.equal(h.api.showDevice('led'), true);
+  assert.equal(world.inspecting, 'led');
+  assert.equal($('deviceCard').hidden, false);
+  assert.equal($('deviceCardName').textContent, 'Path lights');
+  assert.equal($('deviceCardReading').textContent, 'Off');
+  assert.match($('deviceCardPins').innerHTML, /loose[^]*Ground[^]*Loose/);
+  h.api.showDevice('ldr');
+  assert.match($('deviceCardReading').textContent, /^\d+%$/);
+  assert.match($('deviceCardRaw').textContent, /^\d+ on the pin$/);
+  assert.doesNotMatch($('deviceCardPins').innerHTML, /loose/);
+  // The board says how many are right.
+  h.api.showDevice('controller');
+  assert.equal($('deviceCardRaw').textContent, '1 of 2 wired correctly');
+  assert.match($('deviceCardPins').innerHTML, /Light sensor|Sunlight|light/i);
+  assert.equal($('deviceCardName').textContent, 'ESP32 controller');
+  $('deviceCardClose').click();
+  assert.equal(world.inspecting, null);
+  assert.equal($('deviceCard').hidden, true);
+  // Any other view closes the card as well.
+  h.api.showDevice('ldr');
+  h.api.changeView('house');
+  h.api.projectWorldLabels(world);
+  assert.equal($('deviceCard').hidden, true);
+});
+test('out walking only near places are marked, and the quest’s however far', () => {
+  const h = harness(),
+    world = attachRenderedWorld(h);
+  h.api.state.travelScreen = false;
+  h.api.selectMission(missions.findIndex((m) => m.area === 'Shop floor'));
+  h.api.changeView('world');
+  world.arrive(h.api.state.player);
+  world.project = () => ({ x: 300, y: 200, visible: true, ahead: true });
+  const [px, , pz] = toWorld(h.api.state.player);
+  h.api.projectWorldLabels(world);
+  let far = 0;
+  for (const el of h.document.querySelectorAll('[data-area]')) {
+    const [name, x, y] = h.api.allAreas().find((a) => a[0] === el.dataset.area),
+      [ax, , az] = toWorld({ x, y });
+    if (name === 'Shop floor' || Math.hypot(ax - px, az - pz) <= 40) continue;
+    far++;
+    assert.equal(el.style.visibility, 'hidden', name);
+  }
+  assert.ok(far > 15);
+});
+test('the world takes more of the page while walking, and gives it back at the workbench', () => {
+  const h = harness(),
+    screen = h.document.getElementById('adventureScreen'),
+    handle = h.document.getElementById('splitHandle'),
+    shown = () => handle.attrs['aria-valuenow'];
+  h.api.state.travelScreen = false;
+  screen.style.setProperty = (name, value) => (screen.style[name] = value);
+  h.api.setLayout('split');
+  h.api.giveRoom(true);
+  assert.equal(shown(), '80');
+  assert.equal(screen.style['--world-share'], '80%');
+  assert.equal(h.api.state.worldShare, 60, 'the size they chose is kept');
+  h.document.getElementById('workbench').dispatchEvent({ type: 'click' });
+  assert.equal(shown(), '60');
+  h.api.giveRoom(true);
+  h.api.switchTab('wiring');
+  assert.equal(shown(), '60');
+  // Sized by hand while walking: left as it is from then on.
+  h.api.giveRoom(true);
+  handle.dispatchEvent({ type: 'keydown', key: 'ArrowUp', preventDefault() {} });
+  assert.equal(h.api.state.worldShare, 55);
+  h.api.giveRoom(true);
+  assert.equal(shown(), '55');
+});
 test('the minimap is flipped only when the 3D home is drawn flipped', async () => {
   const h = harness(),
     world = attachRenderedWorld(h),

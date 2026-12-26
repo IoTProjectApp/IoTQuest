@@ -11,7 +11,8 @@
 // layer: fitted cloth over the torso and hips, and skin past its sleeves and hems. Nobody is ever
 // drawn undressed. Free of three.js, so the editor and the tests read it under Node.
 
-// What each region holds, from the piece's own name (Mixamo's: 'Ch21_Shirt', 'Ch23_Suit').
+// What each region holds, from the piece's own name ('Shirt', 'Suit'; in models imported from
+// Mixamo, 'Ch21_Shirt').
 // A one-piece outfit (Sophie's tunic) is both top and bottom.
 export const REGIONS = ['top', 'bottom', 'shoes'];
 const TOP = /Shirt|Suit|Hoodie|Sweater|Collar|Zipper|Jacket|Blouse|Tshirt|Top$/i,
@@ -33,25 +34,24 @@ export function regionsOf(name) {
 export const isTrim = (name) => /Belt|Zipper/i.test(pieceName(name));
 
 // The clothing pieces of each of the game's models (people-cast.js), as their files name them.
-// Alex, James and Jennifer are made in one piece (their clothes are painted on), so theirs cannot
-// change. Imported models (character-models.js) are read from their own pieces when loaded.
+// Imported models (character-models.js) are read from their own pieces when loaded.
 export const MODEL_PIECES = {
-  Adam: ['Hoodie', 'Pants', 'Sneakers'],
-  Alex: [],
+  Adam: ['Sweater', 'Pants', 'Sneakers'],
+  Alex: ['Shirt', 'Pants', 'Shoes'],
   Brian: ['Shirt', 'Pants', 'Sneakers'],
-  Bryce: ['Shirt', 'Shorts', 'Sneakers'],
+  Bryce: ['Shirt', 'Shorts', 'Sneakers', 'Socks'],
   Chad: ['Shirt', 'Pants', 'Shoes'],
   Elizabeth: ['Shirt', 'Pants', 'Heels'],
-  James: [],
-  Jennifer: [],
-  Jody: ['Shirt', 'Zipper', 'Pants', 'Sneakers'],
-  Josh: ['Suit', 'Shirt', 'Belt', 'Pants', 'Shoes'],
+  James: ['Jacket', 'Shirt', 'Pants', 'Shoes'],
+  Jennifer: ['Shirt', 'Shorts'],
+  Jody: ['Sweater', 'Pants', 'Sneakers'],
+  Josh: ['Shirt', 'Pants', 'Shoes'],
   Kate: ['Shirt', 'Pants', 'Shoes'],
   Leonard: ['Sweater', 'Collar', 'Pants', 'Shoes'],
-  Louise: ['Suit', 'Shirt', 'Pants', 'Heels'],
+  Louise: ['Suit', 'Shirt', 'Skirt', 'Heels'],
   Martha: ['Suit', 'Shirt', 'Pants', 'Heels'],
   Megan: ['Shirt', 'Pants', 'Sneakers'],
-  Shannon: ['Shirt', 'Shorts', 'Socks', 'Shoes'],
+  Shannon: ['Shirt', 'Shorts', 'Shoes', 'Socks'],
   Sophie: ['Cloth', 'Sneakers', 'Socks'],
 };
 // What a model wears in a region, in words ('Suit and Shirt'), or '' if it has nothing there.
@@ -61,7 +61,7 @@ export function describe(model, region) {
   );
   return names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0] || '';
 }
-// Whether a model's clothes can change at all.
+// Whether a model's clothes can change: the game's own can, an imported one is as it came.
 export const canChange = (model) => !!MODEL_PIECES[model]?.length;
 // Models whose pieces can be worn by others in a region: the game's own models with something
 // there. Heels are shaped for a raised heel, so they go only to someone already in heels.
@@ -92,8 +92,8 @@ export const changes = (wardrobe) =>
   !!wardrobe && REGIONS.some((region) => wardrobe[region] != null);
 
 const COLOUR = /^#[0-9a-f]{6}$/i;
-// Every problem with a wardrobe for someone played by `model` (an empty list if it is fine).
-export function checkWardrobe(wardrobe, model) {
+// Every problem with a wardrobe (an empty list if it is fine).
+export function checkWardrobe(wardrobe) {
   const problems = [];
   if (wardrobe == null) return problems;
   if (typeof wardrobe !== 'object') return ['The wardrobe is not a set of choices.'];
@@ -110,8 +110,6 @@ export function checkWardrobe(wardrobe, model) {
       problems.push(`There is no model "${value}" to borrow a ${region} from.`);
     else if (!describe(value, region)) problems.push(`${value} has no ${region} to lend.`);
   }
-  if (model && MODEL_PIECES[model] && !canChange(model) && changes(wardrobe))
-    problems.push(`${model} is made in one piece: their clothes cannot change.`);
   const base = wardrobe.base;
   if (base != null) {
     if (typeof base !== 'object') problems.push('The base layer is not a set of choices.');

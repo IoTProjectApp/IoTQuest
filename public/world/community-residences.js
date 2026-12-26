@@ -102,7 +102,7 @@ export function buildCommunityResidences(model, { sim, origin, location, box, ob
     }
     fence(b.x, b.z - lot.d / 2, lot.w, 0.1);
 
-    add(b.x, 0.12, b.z, b.w, 0.16, b.d, '#d3cbb7');
+    add(b.x, 0.12, b.z, b.w, 0.16, b.d, '#d3cbb7', { flooring: 'boards' });
     add(b.x, 1.6, b.z - b.d / 2, b.w, 3.2, 0.25, wall, { solid: true });
     for (const side of [-1, 1]) {
       add(b.x + (side * b.w) / 2, 1.6, b.z, 0.25, 3.2, b.d, wall, { solid: true });

@@ -6,7 +6,7 @@ import { HAND_CAST, castFor, isWoman, WOMEN } from './people-cast.js';
 import { outfitFor } from './character-outfits.js';
 import { canChange, REGIONS } from './character-wardrobe.js';
 
-// Hair, and skin for the models whose skin can be toned (the others are made in one piece).
+// Hair and skin.
 const BLACK = '#17120f',
   DARK = '#3a2416',
   BROWN = '#5e3b21',
@@ -147,8 +147,8 @@ const pickFor = (id, salt) => {
 };
 const round = (v) => Math.round(v * 100) / 100;
 
-// An outfit as this model can wear it: nobody borrows their own clothes, and a model made in one
-// piece keeps what it has on.
+// An outfit as this model can wear it: nobody borrows their own clothes, and an imported model
+// keeps what it has on.
 export function wornBy(model, outfit) {
   if (!outfit.wardrobe) return outfit;
   const { wardrobe, ...rest } = outfit;

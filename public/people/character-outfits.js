@@ -33,39 +33,33 @@ const CAPS = ['#1f3b73', '#b23a3a', '#2d2d2d', '#3f7d4e'];
 const PACKS = ['#2d3e50', '#7a2e2e', '#3c5a3c', '#5b4a7a', '#222222'];
 
 // The technicians: who plays each appearance in the settings, what they wear and how they look.
-// Two wear the dark teal uniform with its yellow tool pack; the third the grey hoodie and the black
+// Two wear the dark teal uniform with its yellow tool pack; the third dark work clothes and the black
 // IoTQuest pack. Their toolbox keeps the colour chosen in the settings.
 const UNIFORM = {
-    top: '#1f5a5c',
-    bottom: '#1d4a4e',
-    gloves: '#2b2f33',
-    watch: '#2b2f36',
-    tablet: '#4fd8ff',
-    pack: { color: '#cf8420', trim: '#8a5410' },
-    toolbelt: { color: '#33302c', pouch: '#3d3a35' },
-    cargo: { color: '#1d4a4e', trim: '#d8c9a4' },
-    patch: { color: '#d8c9a4', trim: '#143a3c' },
-  },
-  // Under swapped clothes, in their colour, so that no gap at a hem shows.
-  UNDER = { color: '#1f5a5c', bottom: '#1d4a4e', socks: '#17181a' };
+  top: '#1f5a5c',
+  bottom: '#1d4a4e',
+  gloves: '#2b2f33',
+  watch: '#2b2f36',
+  tablet: '#4fd8ff',
+  pack: { color: '#cf8420', trim: '#8a5410' },
+  toolbelt: { color: '#33302c', pouch: '#3d3a35' },
+  cargo: { color: '#1d4a4e', trim: '#d8c9a4' },
+  patch: { color: '#d8c9a4', trim: '#143a3c' },
+};
 const TECHNICIANS = {
   '🧑‍🔧': {
     model: 'Megan',
     outfit: {
       ...UNIFORM,
-      knot: '#4a2d18',
-      wardrobe: { top: 'Kate', shoes: 'Chad', base: UNDER },
     },
-    appearance: { hair: { style: 'own', color: '#4a2d18' } },
+    appearance: {},
   },
   '👩🏽‍🔧': {
     model: 'Kate',
     outfit: {
       ...UNIFORM,
-      knot: '#17120f',
-      wardrobe: { bottom: 'Megan', shoes: 'Chad', base: UNDER },
     },
-    appearance: { skin: '#a86d45', hair: { style: 'own', color: '#17120f' } },
+    appearance: {},
   },
   '👨🏻‍🔧': {
     model: 'Josh',
@@ -76,11 +70,6 @@ const TECHNICIANS = {
       pack: { color: '#26282d', trim: '#d9a02a', logo: { text: 'IoTQuest', color: '#e8b23a' } },
       toolbelt: { color: '#2c241c', pouch: '#4a3a28', low: 0.05 },
       cargo: { color: '#33353a', trim: '#1f2024' },
-      wardrobe: {
-        top: 'Adam',
-        shoes: 'Chad',
-        base: { color: '#5d5c5a', bottom: '#33353a', socks: '#17181a' },
-      },
     },
     appearance: {},
   },

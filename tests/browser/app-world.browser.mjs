@@ -167,6 +167,8 @@ for (const language of ['cpp', 'python'])
 
 test('new residential resident opens its own automation request from inside the home', async () => {
   const { page, errors } = await openHome();
+  await page.locator('#exploreCommunity').click();
+  await settle(page);
   await page.locator('[data-community-building="residence1"]').click();
   await page.waitForTimeout(1000);
   await page.keyboard.press('t');
@@ -314,4 +316,87 @@ test('the technician walks while a key is held, slides to a stop and can jump', 
     assert.deepEqual(errors, []);
     await page.close();
   }
+});
+
+test('the technician walks out of the gate into the town, and the map follows', async () => {
+  const { page, errors } = await openHome({ reducedMotion: 'reduce' });
+  await page.locator('#worldCanvas').focus();
+  assert.equal(await page.locator('#minimap.in-town').count(), 0, 'starts at home');
+  // Down leads to the left of the gate, right to the right of it, and both together straight on. How
+  // far each key takes them depends on how fast the machine draws, so watch where they are.
+  const held = new Set(),
+    until = Date.now() + 90_000;
+  while (!(await page.locator('#minimap.in-town').count())) {
+    assert.ok(Date.now() < until, 'the technician gets out of the gate');
+    const aside = await page.evaluate(
+        () => parseFloat(document.getElementById('miniPlayer').style.left) - 50,
+      ),
+      ways = { ArrowDown: aside > -1.5, ArrowRight: aside < 1.5 };
+    for (const [key, wanted] of Object.entries(ways)) {
+      if (wanted === held.has(key)) continue;
+      await page.keyboard[wanted ? 'down' : 'up'](key);
+      held[wanted ? 'add' : 'delete'](key);
+    }
+  }
+  for (const key of held) await page.keyboard.up(key);
+  const map = await page.evaluate(() => ({
+    streets: document.querySelectorAll('#miniTown .mini-road').length,
+    dot: document.getElementById('miniPlayer').style.left,
+    followed: document.getElementById('followCamera').getAttribute('aria-pressed'),
+  }));
+  assert.ok(map.streets > 20);
+  assert.equal(map.dot, '50%');
+  assert.equal(map.followed, 'true');
+  // An arrow leads back to the quest, whose place is marked on the map.
+  assert.match(
+    await page.getAttribute('#questWay', 'aria-label'),
+    /^Quest: Garden path, \d+ m, .+\. Go straight there$/,
+  );
+  assert.ok(await page.locator('#questWay').isVisible());
+  assert.ok(await page.locator('#miniQuest').isVisible());
+  // The world has grown for the walk; the first click at the workbench counts, and gives it back
+  // its room.
+  assert.equal(await page.getAttribute('#splitHandle', 'aria-valuenow'), '80');
+  await page.locator('[data-tab="wiring"]').click();
+  assert.equal(await page.getAttribute('#splitHandle', 'aria-valuenow'), '60');
+  assert.ok(await page.locator('[data-tab="wiring"].selected').isVisible());
+  await page.locator('#questWay').click();
+  await page.waitForFunction(
+    () => document.getElementById('location').textContent.trim() === 'Garden path',
+  );
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a sensor chosen in the world is seen close up, with its pins, and its wires follow', async () => {
+  const { page, errors } = await openHome({ reducedMotion: 'reduce' });
+  await page.locator('[data-tab="inventory"]').click();
+  await page.locator('[data-install="led"]').click();
+  await page.locator('#confirmInstall').click();
+  const label = page.locator('#world-target-led');
+  assert.match(await label.textContent(), /^Path lights Off$/);
+  await label.focus();
+  await page.keyboard.press('Enter');
+  const card = page.locator('#deviceCard');
+  await card.waitFor({ state: 'visible' });
+  assert.equal(await page.textContent('#deviceCardName'), 'Path lights');
+  // Nothing is connected yet: every wire is loose. The Wiring tab puts that right.
+  assert.equal(await card.locator('li.loose').count(), 3);
+  await page.locator('#deviceCardWiring').click();
+  await page.locator('#connectAll').click();
+  await page.waitForFunction(() => !document.querySelector('#deviceCard li.loose'));
+  // The board has its own label, and a list that leads to each device.
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  const board = page.locator('#world-target-controller');
+  await board.waitFor({ state: 'visible' });
+  await board.focus();
+  await page.keyboard.press('Enter');
+  assert.match(await page.textContent('#deviceCardRaw'), /^1 of 1 wired correctly$/);
+  await page.locator('[data-card-device="led"]').click();
+  assert.equal(await page.textContent('#deviceCardName'), 'Path lights');
+  await page.locator('#deviceCardClose').click();
+  await card.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  await page.close();
 });

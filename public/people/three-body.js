@@ -8,8 +8,8 @@ import { Carriage, Feet, Swing, Bounce, bentLeg, nearest, spring } from './body-
 //
 // A character asks for it with `physical: true` (someone stood or walking, not sat on a chair or
 // taking a figure's pose), and may have: knock ([x, z] in m/s: something ran into them just now),
-// landed (m/s: they came down just now), airborne, reach (how much longer their steps are than the
-// clip's), look ([x, y, z]: what they look at), holds (their tablet, if they have one, is held up in
+// landed (m/s: they came down just now), airborne, reach (how much longer, or below 1 shorter, their
+// steps are than the clip's), planted ([left, right]: which feet are down as they walk), look ([x, y, z]: what they look at), holds (their tablet, if they have one, is held up in
 // front of them) and reads (and they are looking at it).
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -87,9 +87,10 @@ export class BodyPhysics {
         hip: rig.bone(person, side + 'UpLeg'),
         knee: rig.bone(person, side + 'Leg'),
         foot: rig.bone(person, side + 'Foot'),
+        toe: rig.bone(person, side + 'ToeBase'),
       }));
     if (sides.some((s) => !s.hip || !s.knee || !s.foot)) return;
-    const height = (x, z) => (ground ? ground(x, z) : 0),
+    const height = (x, z) => (ground ? ground(x, z, state.key) : 0),
       floor = height(state.x, state.z),
       moving = now.speed > 0.14 || state.airborne;
     for (const s of sides) {
@@ -104,10 +105,15 @@ export class BodyPhysics {
       stride = (state.reach || 1) - 1;
     const goals = sides.map((s) => {
       const to = s.footAt.clone();
-      if (stride > 0.01) to.addScaledVector(ahead, to.clone().sub(middle).dot(ahead) * stride);
+      if (Math.abs(stride) > 0.01)
+        to.addScaledVector(ahead, to.clone().sub(middle).dot(ahead) * stride);
       return to;
     });
-    const held = me.feet.update(goals, state.angle, moving, dt);
+    const toes =
+      state.planted &&
+      sides.every((s) => s.toe) &&
+      goals.map((to, i) => rig.place(sides[i].toe).sub(sides[i].footAt).add(to));
+    const held = me.feet.update(goals, state.angle, moving, dt, { toes, planted: state.planted });
     let lowest = 0;
     goals.forEach((to, i) => {
       to.x += held[i].dx;
@@ -121,10 +127,10 @@ export class BodyPhysics {
       if (state.airborne) to.y += 0.1;
     });
     if (dt > 0) spring(me.low, lowest, dt, 18, 1);
-    const down = Math.max(0, -me.low.x) + now.sink + stride * 0.035;
+    const down = Math.max(0, -me.low.x) + now.sink + Math.max(0, stride) * 0.035;
     const settled =
       down < 0.002 &&
-      stride <= 0.01 &&
+      Math.abs(stride) <= 0.01 &&
       goals.every((to, i) => to.distanceToSquared(sides[i].footAt) < 4e-6 && !held[i].turn);
     if (settled) return;
     if (Math.abs(down) > 1e-4) {

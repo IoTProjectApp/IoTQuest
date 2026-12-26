@@ -4,7 +4,10 @@ import { extraLocations } from '../game/destination-catalog.js';
 import { melbourneSuburbs } from '../game/melbourne.js';
 import { victorianFarms } from './farms.js';
 import { buildFarm } from './farm-assets.js';
-import { createWorldModel } from './world-model.js';
+import { createWorldModel, WALL_TOP } from './world-model.js';
+import { courtAnnex } from './court-annex.js';
+import { buildRoundHomes } from './round-homes.js';
+import { addVeranda } from './veranda.js';
 import { addClouds } from './clouds.js';
 import { addSky } from './sky.js';
 import { homeVariant } from './home-variants.js';
@@ -14,7 +17,7 @@ export function buildDestinationModel(id) {
   const l = [...extraLocations, ...melbourneSuburbs, ...victorianFarms].find((l) => l.id === id);
   if (!l) return null;
   const m = createWorldModel(homeVariant(l)),
-    { box, cylinder, sphere, mesh, roof, flatRoof } = m;
+    { box, cylinder, sphere, mesh, roof, facade, flatRoof, pitchedRoof } = m;
   m.region = id;
   m.architecture = l.style;
   m.gardenLayout = l.planting;
@@ -49,12 +52,18 @@ export function buildDestinationModel(id) {
   if (courtStyles.includes(l.style)) {
     // Open the central two room bays into a genuine central court. Service rooms
     // are moved to a small side annex so the house remains fully explorable.
-    removeObjects((o) => o.pos[0] > -8.1 && o.pos[0] < -3.5 && o.pos[2] < -1 && o.pos[2] > -10.9);
+    const annex = courtAnnex(m, l);
+    removeObjects(
+      (o) =>
+        o.pos[0] > -8.1 && o.pos[0] < -3.5 && o.pos[2] < -1 && o.pos[2] > -10.9 && !annex.keeps(o),
+    );
     m.colliders.splice(
       0,
       m.colliders.length,
       ...m.colliders.filter((c) => !(c.x > -8.1 && c.x < -3.5 && c.z < -1 && c.z > -10.9)),
     );
+    // The floor under the rooms and the court alike.
+    box(-5.8, 0.07, -6, 14.9, 0.2, 10.4, '#e9ddc6');
     box(
       -5.8,
       0.21,
@@ -76,42 +85,19 @@ export function buildDestinationModel(id) {
           ['nalukettu', 'siheyuan'].includes(l.style) ? '#7a5b43' : l.wall,
         );
     m.areaOverrides = { Bathroom: [62, 17], Kitchen: [62, 31], 'Garden path': [32, 26] };
-    box(3.8, 0.18, -7.2, 3.2, 0.15, 7.5, l.wall);
-    box(3.8, 0.82, -10.9, 3.4, 1.25, 0.14, l.wall);
-    box(5.45, 0.82, -7.2, 0.14, 1.25, 7.5, l.wall);
-    box(3.8, 0.65, -9.5, 1.1, 0.8, 1.2, '#dce1d5');
-    box(3.8, 0.65, -4.8, 1.4, 0.8, 0.8, '#b5a282');
-    // The annex walls and fittings are solid, and its two halves are the bathroom and kitchen
-    // (their old bays are now the court), so devices installed there stay inside the annex.
-    m.colliders.push(
-      { x: 3.8, z: -10.9, w: 3.4, d: 0.14 },
-      { x: 5.45, z: -7.2, w: 0.14, d: 7.5 },
-      { x: 3.8, z: -9.5, w: 1.1, d: 1.2 },
-      { x: 3.8, z: -4.8, w: 1.4, d: 0.8 },
-    );
-    for (const room of m.rooms) {
-      if (room[0] === 'Bathroom') room.splice(1, 4, 3.8, -9.075, l.wall, [3.2, 3.75]);
-      if (room[0] === 'Kitchen') room.splice(1, 4, 3.8, -5.325, l.wall, [3.2, 3.75]);
-    }
+    annex.build();
     // Service annex roof, and roofs over the two room bays either side of the open court.
-    flatRoof(l.accent, { x: 3.8, z: -7.2, w: 3.7, d: 7.8, y: 1.52 });
+    flatRoof(l.accent, { x: annex.x, z: annex.z, w: annex.w + 0.3, d: annex.d + 0.3 });
+    if (l.style === 'nubian')
+      for (const x of [-10.65, -1]) flatRoof(l.wall, { x, w: 5.1, d: 10.3 });
     if (['swahili', 'haveli', 'najdi'].includes(l.style))
-      for (const x of [-10.55, -1.1])
-        flatRoof(l.wall, { x, w: 4.95, d: 10.3, parapet: l.style === 'najdi' ? null : l.wall });
+      for (const x of [-10.65, -1])
+        flatRoof(l.wall, { x, w: 5.1, d: 10.3, parapet: l.style === 'najdi' ? null : l.wall });
     if (['andalusian', 'mexican'].includes(l.style))
-      for (const [x, side] of [
-        [-10.55, 1],
-        [-1.1, -1],
-      ])
-        // Terracotta lean-to roofs falling towards the courtyard.
-        roof('box', [x, 1.95, -6], [5.1, 0.12, 10.5], '#b5694a', [0, 0, side * 0.2]);
+      // Low terracotta roofs over the rooms either side of the courtyard.
+      for (const x of [-10.65, -1])
+        pitchedRoof('#b5694a', { x, w: 4.9, along: 'z', pitch: 0.3, overhang: 0.25 });
     if (['swahili', 'nubian', 'najdi', 'haveli', 'andalusian', 'mexican'].includes(l.style)) {
-      for (let i = 0; i < 7; i++) {
-        const a = (i / 6) * Math.PI;
-        box(-5.8 + Math.cos(a) * 1.1, 1.2 + Math.sin(a) * 0.65, -1.45, 0.38, 0.23, 0.22, l.accent, {
-          rotation: [0, 0, a - Math.PI / 2],
-        });
-      }
       cylinder(-5.8, 0.36, -6, 0.55, 0.38, l.accent);
       cylinder(-5.8, 0.57, -6, 0.4, 0.02, '#8bbabd');
     }
@@ -120,9 +106,25 @@ export function buildDestinationModel(id) {
       sphere(x, 1.2, -8.7, 0.4, ['desert', 'dry'].includes(l.climate) ? '#99a374' : '#7b9e66');
     }
   }
-  const gable = (x, z, w, d, color) => {
-    for (const side of [-1, 1])
-      roof('box', [x + (side * w) / 4, 2.3, z], [w * 0.58, 0.12, d], color, [0, 0, side * -0.55]);
+  // Gables over the rooms at both sides, their ends to the garden, and a roof joining them over the
+  // middle rooms when there are any.
+  const SIDES = [
+      [-10.65, 4.9],
+      [-1, 4.8],
+    ],
+    STEEP = 0.55;
+  const gables = (color, joined) => {
+    for (const [x, w] of SIDES)
+      pitchedRoof(color, { x, w, along: 'z', pitch: STEEP, overhang: 0.3 });
+    if (!joined) return;
+    // It runs into the side roofs, and has eaves only between them.
+    const across = {
+      x: -5.825,
+      pitch: Math.atan((2.4 * Math.tan(STEEP)) / 5),
+      ends: [],
+    };
+    pitchedRoof(color, { ...across, w: 9.65, overhang: 0 });
+    pitchedRoof(color, { ...across, w: 4.1, overhang: 0.3, top: WALL_TOP + 0.015 });
   };
   if (
     [
@@ -137,27 +139,41 @@ export function buildDestinationModel(id) {
       'pondhouse',
     ].includes(l.style)
   ) {
-    gable(-10.55, -6, 4.9, 10.3, l.accent);
-    gable(-1.1, -6, 4.9, 10.3, l.accent);
-    for (const x of [-11.5, -6.7, -1.9])
-      for (const sign of [-1, 1]) box(x + sign * 0.65, 1.1, -10.7, 0.12, 0.85, 0.09, l.accent);
+    gables(l.accent, true);
+    [-11.5, -6.7, -1.9].forEach((x, i) => {
+      for (const sign of [-1, 1])
+        box(x + sign * 0.65, 1.1, -10.81, 0.12, 0.85, 0.1, l.accent, {
+          editGroup: 'house/window#' + (i + 1),
+        });
+    });
   }
   if (l.style === 'cape') {
-    for (const x of [-10.55, -1.1]) {
-      box(x, 1.8, -0.95, 2.1, 0.65, 0.15, l.wall);
-      sphere(x, 2.14, -0.95, 0.5, l.wall, { architectureMesh: true });
-      sphere(x - 0.72, 1.96, -0.95, 0.3, l.wall, { architectureMesh: true });
-      sphere(x + 0.72, 1.96, -0.95, 0.3, l.wall, { architectureMesh: true });
-    }
-    box(-5.8, 0.25, 0.35, 7, 0.06, 1.9, '#bdbca6');
+    // A curved white gable over each end, and one over the front door.
+    const curved = (x, y, k) => {
+      facade('box', [x, y + 0.45 * k, -0.94], [2 * k, 0.9 * k, 0.26], l.wall);
+      for (const [dx, dy, r] of [
+        [0, 1, 0.72],
+        [-0.85, 0.55, 0.42],
+        [0.85, 0.55, 0.42],
+      ])
+        facade('cylinder', [x + dx * k, y + dy * k, -0.94], [2 * r * k, 0.26, 2 * r * k], l.wall, {
+          rotation: [Math.PI / 2, 0, 0],
+        });
+      facade('cylinder', [x, y + 0.85 * k, -0.79], [0.5 * k, 0.04, 0.5 * k], '#8aa39b', {
+        rotation: [Math.PI / 2, 0, 0],
+      });
+    };
+    for (const x of [-10.65, -1]) curved(x, WALL_TOP + 0.2, 0.8);
+    curved(-5.8, WALL_TOP - 0.05, 1.05);
+    // The stoep in front of the two doors.
+    box(-7.3, 0.11, 0.05, 8.4, 0.2, 1.9, '#bdbca6');
+    m.front = { door: '#3f5f4d', frame: '#f6f3e8', shutters: '#4f7059', step: null };
   }
-  if (l.style === 'kathkuni' || l.style === 'ottoman') {
-    for (let y = 0.45; y < 1.8; y += 0.22) {
-      for (const z of [-10.8, -1])
-        box(-5.8, y, z, 14.5, 0.09, 0.14, l.style === 'kathkuni' ? '#725d46' : '#755640');
-    }
-    for (const x of [-13, -8.2, -3.4, 1.35]) box(x, 1.1, -1, 0.14, 1.65, 0.15, l.accent);
-  }
+  if (l.style === 'kathkuni' || l.style === 'ottoman')
+    m.front =
+      l.style === 'kathkuni'
+        ? { wall: 'stone', door: '#5d4330', frame: '#5b4632', courses: '#725d46', timber: l.accent }
+        : { door: '#5a4030', frame: l.accent, timber: '#755640', shutters: '#7d5c43' };
   if (l.style === 'stonefarm') {
     for (let i = 0; i < 25; i++)
       box(
@@ -169,49 +185,82 @@ export function buildDestinationModel(id) {
         0.16,
         i % 2 ? '#ada491' : '#c5bba4',
       );
-    for (const x of [4, 13]) {
-      cylinder(x, 1.4, 8.5, 0.12, 2.4, '#8f8467');
-      sphere(x, 2.5, 8.5, 1.0, '#8e9e73');
+    for (const [x, z] of [
+      [7.8, 9.9],
+      [13, 8.7],
+    ]) {
+      cylinder(x, 1.4, z, 0.12, 2.4, '#8f8467');
+      sphere(x, 2.5, z, 1.0, '#8e9e73');
     }
+    m.front = { wall: 'stone', door: '#6b4a33', frame: '#cfc4ab', shutters: '#7d8f6a' };
   }
   if (l.style === 'cottage' || l.style === 'nzcottage' || l.style === 'norwegian') {
-    for (const y of [0.45, 0.65, 0.85, 1.05, 1.25, 1.45])
-      box(-5.8, y, -1, 14.5, 0.08, 0.1, l.style === 'norwegian' ? '#ac6858' : l.wall);
-    box(-9.2, 2.65, -8.9, 0.6, 1, 0.6, '#9a9789');
-    for (let i = 0; i < 10; i++) {
-      const x = 3 + i * 0.8;
-      sphere(x, 0.65, 9.1, 0.2, i % 2 ? '#d5b6a6' : '#b2a6bc');
+    m.front = {
+      cottage: { door: '#4c6a5a', frame: '#f4efe0' },
+      nzcottage: { door: '#a8503f', frame: '#f7f6ee', boards: '#bcc3ad' },
+      norwegian: { door: '#3f5648', frame: '#f6f2e6', boards: '#9c5a4a' },
+    }[l.style];
+    // The chimney, through the roof over the bedroom.
+    facade('box', [-10.65, WALL_TOP + 1.7, -8.9], [0.7, 1.4, 0.7], '#9a9789');
+    facade('box', [-10.65, WALL_TOP + 2.43, -8.9], [0.84, 0.1, 0.84], '#7f7c70');
+    // A row of flowers by the front fence.
+    m.tag('garden/front-flowers');
+    box(8.4, 0.12, 9.5, 3.4, 0.2, 0.7, '#b9a98a', { flower: 'bed' });
+    for (let i = 0; i < 9; i++) {
+      const x = 7 + i * 0.35,
+        z = 9.5 + (i % 2 ? 0.14 : -0.14);
+      cylinder(x, 0.4, z, 0.03, 0.4, '#7c965d', { flower: 'stem' });
+      sphere(x, 0.65, z, 0.12, i % 2 ? '#d5b6a6' : '#b2a6bc', { flower: 'head' });
     }
+    m.tag();
   }
   if (l.style === 'nalukettu' || l.style === 'siheyuan') {
-    for (const x of [-10.55, -1.1])
-      gable(x, -6, 4.9, 10.3, l.style === 'nalukettu' ? '#aa7859' : '#7c8580');
+    gables(l.style === 'nalukettu' ? '#aa7859' : '#7c8580', false);
     for (const z of [-10.9, -1])
       roof(
         'box',
-        [-5.8, 1.95, z],
+        [-5.8, WALL_TOP + 0.2, z],
         [4.6, 0.12, 1.3],
         l.style === 'nalukettu' ? '#a87555' : '#758482',
         [z < -5 ? -0.35 : 0.35, 0, 0],
       );
+    m.front =
+      l.style === 'nalukettu'
+        ? { door: '#6e4a30', frame: '#7a5b43', timber: '#7a5b43', lattice: '#7a5b43' }
+        : { door: '#a63f32', frame: '#8f4a3c', lattice: '#8f4a3c', gate: '#a63f32' };
   }
   if (l.style === 'haveli') {
-    for (const x of [-11.5, -1.9]) {
-      box(x, 1.7, -1, 0.95, 0.5, 0.6, '#d5b08a');
-      for (let i = 0; i < 5; i++) box(x - 0.4 + i * 0.2, 1.7, -0.65, 0.04, 0.42, 0.04, '#916b50');
+    // Carved balconies over the front wall, and small battlements along the roof.
+    for (const x of [-11.9, 0]) {
+      facade('box', [x, WALL_TOP + 0.35, -0.8], [1, 0.75, 0.6], '#d5b08a');
+      facade('box', [x, WALL_TOP + 0.78, -0.8], [1.15, 0.1, 0.75], '#c79d74');
+      for (let i = 0; i < 5; i++)
+        facade('box', [x - 0.4 + i * 0.2, WALL_TOP + 0.38, -0.48], [0.04, 0.5, 0.04], '#916b50');
     }
-    for (let i = 0; i < 20; i++) box(-12.7 + i * 0.7, 1.8, -10.7, 0.18, 0.2, 0.18, l.accent);
+    for (const z of [-11.1, -0.9])
+      for (let i = 0; i < 21; i++) {
+        const x = -12.95 + i * 0.7;
+        if (x > -8.3 && x < -3.4) continue;
+        facade('box', [x, WALL_TOP + 0.52, z], [0.24, 0.24, 0.2], l.accent);
+      }
+    m.front = { door: '#7c5237', frame: '#b98d64', arch: '#c79d74', lattice: '#916b50' };
   }
   if (l.style === 'najdi') {
-    for (let i = 0; i < 24; i++) box(-12.7 + i * 0.59, 1.86, -10.8, 0.28, 0.26, 0.22, l.wall);
-    for (const x of [-11.5, -6.7, -1.9])
+    // Stepped battlements round the flat roofs, and rows of triangular vents under them.
+    for (const z of [-11.1, -0.9])
+      for (let i = 0; i < 25; i++) {
+        const x = -12.95 + i * 0.59;
+        if (x > -8.3 && x < -3.3) continue;
+        facade('box', [x, WALL_TOP + 0.28, z], [0.3, 0.3, 0.22], l.wall);
+      }
+    for (const x of [-12.4, -8.7, -7.6, -4, 1])
       for (let i = 0; i < 3; i++)
-        mesh('cone', [x - 0.4 + i * 0.4, 1.5, -10.68], [0.2, 0.22, 0.04], '#755f48', {
-          rotation: [Math.PI / 2, 0, 0],
-        });
+        facade('cone', [x - 0.24 + i * 0.24, 2.5, -0.86], [0.18, 0.2, 0.05], '#755f48');
+    m.front = { door: '#7a4f31', frame: '#8f6a48', studs: '#4d3826', gate: '#7a4f31' };
   }
   if (l.style === 'nubian') {
-    for (const x of [-10.5, -1.1]) roof('sphere', [x, 1.73, -8.4], [4.2, 2.1, 4.6], l.accent);
+    for (const x of [-10.65, -1])
+      for (const z of [-8.4, -3.6]) roof('sphere', [x, WALL_TOP + 0.1, z], [4.2, 2, 4.2], l.accent);
     for (const x of [-11.5, -6.7, -1.9])
       box(
         x,
@@ -222,83 +271,59 @@ export function buildDestinationModel(id) {
         0.07,
         ['#7ca9b0', '#cc966e', '#e1bb73'][Math.round(x + 12) % 3],
       );
+    m.front = {
+      door: '#3f7f94',
+      frame: '#f4efe0',
+      arch: '#f0dfb4',
+      aprons: ['#7ca9b0', '#cc966e', '#e1bb73'],
+    };
   }
+  if (l.style === 'swahili')
+    m.front = { door: '#6a4630', frame: '#7a5a40', arch: '#f6ecd6', studs: '#c9a35c' };
+  if (l.style === 'andalusian')
+    m.front = {
+      door: '#5b3f2c',
+      frame: '#d9b36a',
+      arch: '#e0b85f',
+      lattice: '#3f4447',
+      flowers: true,
+    };
+  if (l.style === 'mexican')
+    m.front = { door: '#2f7a78', frame: '#f6efdf', arch: '#f6efdf', bars: '#3f4447' };
+  if (l.style === 'brazilian') m.front = { door: '#2f6f9f', frame: '#e6b94f', shutters: '#2f6f9f' };
+  if (l.style === 'pondhouse')
+    m.front = { door: '#7a4632', frame: '#8a5a43', timber: '#8a5a43', lattice: '#7a4632' };
   if (l.style === 'joglo') {
-    for (const x of [-7, -4.6])
-      for (const z of [-7.2, -4.8]) box(x, 1.3, z, 0.2, 2.3, 0.2, '#745638');
-    roof('cone', [-5.8, 2.8, -6], [11.5, 2.2, 10.3], l.accent);
-    roof('cone', [-5.8, 3.65, -6], [5.5, 1.5, 5.0], '#846348');
+    // Four carved pillars on the lines of the inner walls carry the high middle roof.
+    for (const x of [-8.2, -3.4])
+      for (const z of [-7.2, -4.8]) box(x, 0.75, z, 0.22, 1.25, 0.22, '#745638');
+    pitchedRoof(l.accent, { pitch: 0.3, overhang: 0.6 });
+    pitchedRoof('#846348', {
+      x: -5.85,
+      w: 6.4,
+      d: 4.4,
+      top: WALL_TOP + 0.9,
+      pitch: 0.75,
+      overhang: 0.25,
+      ridge: '#6b4d36',
+    });
+    m.front = { door: '#6d4a31', frame: '#5f4630', timber: '#745638', lattice: '#6d4a31' };
   }
   if (l.style === 'adobe') {
     // Low-pitched clay tile roof with projecting timber vigas over thick earthen walls.
-    for (const x of [-10.55, -1.1])
-      roof('box', [x, 2.0, -6], [4.9, 0.14, 10.3], l.accent, [0.12, 0, 0]);
+    pitchedRoof(l.accent, { pitch: 0.24, overhang: 0.45, ridge: '#94694f' });
     for (let i = 0; i < 12; i++)
-      cylinder(-12.6 + i * 1.25, 1.62, -0.75, 0.07, 0.5, '#7b5a3e', {
+      facade('cylinder', [-12.6 + i * 1.23, 2.52, -0.75], [0.14, 0.5, 0.14], '#7b5a3e', {
         rotation: [Math.PI / 2, 0, 0],
       });
-    for (const x of [-13.1, 1.4]) box(x, 0.8, -6, 0.45, 1.4, 10.2, l.wall);
+    // Thick earthen side walls, open at the side door.
+    box(-13.1, 0.65, -6, 0.45, 1.1, 10.2, l.wall);
+    box(1.4, 0.65, -7.675, 0.45, 1.1, 6.85, l.wall);
+    box(1.4, 0.65, -1.825, 0.45, 1.1, 1.85, l.wall);
+    m.front = { door: '#3f6f86', frame: '#7b5a3e', step: '#a08e76' };
   }
   if (l.style === 'round' || l.style === 'compound') {
-    // Only the original house footprint (walls at z -11 to -1); the back hedge and trees stay.
-    const inHouse = (x, z) => x > -13.3 && x < 1.6 && z < -1 && z > -11.3;
-    removeObjects((o) => inHouse(o.pos[0], o.pos[2]));
-    m.colliders.splice(0, m.colliders.length, ...m.colliders.filter((c) => !inHouse(c.x, c.z)));
-    const roundRoom = (cx, cz, r) => {
-      cylinder(cx, 0.12, cz, r, 0.22, l.wall);
-      for (let i = 0; i < 32; i++) {
-        const a = (i / 32) * Math.PI * 2;
-        if (Math.abs(a - Math.PI / 2) < 0.24) continue;
-        const x = cx + Math.cos(a) * r,
-          z = cz + Math.sin(a) * r;
-        box(x, 0.78, z, 0.7, 1.25, 0.22, l.wall, { rotation: [0, -a + Math.PI / 2, 0] });
-        m.colliders.push({ x, z, w: 0.43, d: 0.35 });
-      }
-      roof('cone', [cx, 2.55, cz], [r * 2.18, 2.6, r * 2.18], '#9f946b');
-      box(cx - 0.9, 0.36, cz - 0.5, 1.45, 0.25, 1.6, '#b9ba94');
-      box(cx + 0.8, 0.56, cz + 0.4, 0.7, 0.8, 0.7, '#ae9773');
-    };
-    // Servo-driven woven shutter inside the first room's rear wall replaces the removed blinds.
-    const shutter = (cx, cz, r) => {
-      m.tag('house/shutter');
-      m.dynamic.blinds = box(cx, 0.85, cz - r + 0.22, 1.2, 0.83, 0.05, '#c6ad83');
-      m.tag();
-    };
-    if (l.style === 'round') {
-      roundRoom(-6, -6, 5.2);
-      shutter(-6, -6, 5.2);
-      m.colliders.push({ x: -6.9, z: -6.5, w: 1.45, d: 1.6 }, { x: -5.2, z: -5.6, w: 0.7, d: 0.7 });
-      // One round room shared by six areas: each area is a zone around its point, kept inside the
-      // wall, so devices for one area do not land among another's. Zones are [x0, x1, z0, z1]
-      // relative to the centre.
-      for (const [name, x0, x1, z0, z1] of [
-        ['Bedroom', -3.6, -1.0, -3.0, 0.0],
-        ['Bathroom', -0.9, 1.3, -4.4, -1.4],
-        ['Kitchen', 1.4, 3.9, -2.4, 0.2],
-        ['Utility room', 1.4, 4.3, 0.3, 1.8],
-        ['Living room', -3.6, -0.9, 0.1, 3.0],
-        ['Garage', -0.8, 3.0, 1.9, 3.6],
-      ]) {
-        const room = m.rooms.find((r) => r[0] === name);
-        room.splice(1, 4, -6 + (x0 + x1) / 2, -6 + (z0 + z1) / 2, l.wall, [x1 - x0, z1 - z0]);
-      }
-      m.areaOverrides = {
-        Bedroom: [25, 20],
-        Bathroom: [32, 17],
-        Kitchen: [38, 24],
-        'Utility room': [40, 32],
-        'Living room': [25, 35],
-        Garage: [40, 39],
-        Entrance: [31, 48],
-      };
-      m.floorHeight = (x, z) => (Math.hypot(x + 6, z + 6) < 5.2 ? 0.23 : 0);
-    } else {
-      for (const x of [-10.6, -5.8, -1.0]) roundRoom(x, -8.4, 2.2);
-      shutter(-10.6, -8.4, 2.2);
-      box(-5.8, 0.12, -3.5, 13, 0.2, 4.4, '#cfb78b');
-      for (const x of [-11, -1]) box(x, 0.72, -3.5, 2.5, 0.9, 2.5, l.wall);
-      m.floorHeight = (x, z) => (z < -1 && z > -11 ? 0.23 : 0);
-    }
+    buildRoundHomes(m, l, removeObjects);
   }
   // Species-inspired silhouettes and growing layouts, not botanical specimens.
   if (['terrace', 'seasonal'].includes(l.planting)) {
@@ -306,6 +331,7 @@ export function buildDestinationModel(id) {
       const x = 6 + i * 3.25;
       m.tag('garden/terrace#');
       box(x, 0.25 + i * 0.23, 4.6, 2.55, 0.45 + i * 0.46, 5.8, '#aca68c');
+      box(x, 0.48 + i * 0.46, 4.6, 2.2, 0.03, 5.45, '#746a47', { surface: 'soil' });
       for (const p of m.plants)
         if (Math.abs(p.stem.pos[0] - x) < 1 && p.stem.pos[2] > 0) {
           for (const o of p.parts || [p.stem, ...p.leaves, p.fruit]) o.pos[1] += i * 0.46;
@@ -413,100 +439,116 @@ export function buildDestinationModel(id) {
 // Melbourne suburb house styles. The base house spans x -13.1..1.4 and z -11..-1, with its
 // front wall at z -1 facing the garden. Roof parts use `roof`, so the Roof toggle applies.
 function buildMelbourneStyle(l, m) {
-  const { box, cylinder, roof, flatRoof, pitchedRoof } = m,
+  const { box, cylinder, roof, facade, flatRoof, pitchedRoof } = m,
     front = -1,
     across = (from, to, step, draw) => {
       for (let x = from; x <= to + 1e-9; x += step) draw(x);
     },
-    weatherboards = (color, top = 1.45) => {
-      for (let y = 0.35; y <= top; y += 0.18) box(-5.85, y, front + 0.06, 14.5, 0.05, 0.06, color);
-    },
-    veranda = (depth, height, roofColor, postColor, spacing = 2.4, slope = 0.12) => {
-      roof('box', [-5.85, height, front + depth / 2], [14.8, 0.08, depth + 0.2], roofColor, [
-        slope,
-        0,
-        0,
-      ]);
-      across(-12.8, 1.2, spacing, (x) =>
-        cylinder(x, height / 2, front + depth, 0.06, height, postColor),
-      );
+    veranda = (options) => {
+      m.tag('house/veranda');
+      addVeranda(m, options);
+      m.tag();
     };
   switch (l.style) {
     case 'terrace':
       // Slate roof, firewalls at each side, decorated parapet and a cast-iron lace veranda.
       pitchedRoof('#4f5a63', { pitch: 0.5, ridge: '#3d464d' });
-      for (const x of [-13.25, 1.55]) box(x, 1.25, -6, 0.3, 2.3, 10.4, l.wall);
-      roof('box', [-5.85, 2.05, front - 0.05], [14.8, 0.55, 0.2], l.wall);
-      across(-12.4, 0.8, 1.6, (x) =>
-        roof('sphere', [x, 2.38, front - 0.05], [0.28, 0.28, 0.28], l.wall),
+      m.front = { wall: 'brick', door: '#39534f', frame: '#efe9da', bare: ['left', 'right'] };
+      facade('box', [-13.3, 1.85, -6], [0.3, 3.6, 10.6], l.wall);
+      // Broken by the garage's side door.
+      facade('box', [1.6, 1.85, -7.78], [0.3, 3.6, 7.05], l.wall);
+      facade('box', [1.6, 1.85, -1.73], [0.3, 3.6, 2.05], l.wall);
+      facade('box', [1.6, 3, -3.5], [0.3, 1.3, 1.5], l.wall);
+      facade('box', [-5.85, WALL_TOP + 0.35, front - 0.02], [14.8, 0.7, 0.24], l.wall);
+      facade('box', [-5.85, WALL_TOP + 0.74, front], [14.9, 0.1, 0.36], '#e6dcc4');
+      across(-12.4, 0.8, 1.65, (x) =>
+        facade('sphere', [x, WALL_TOP + 0.92, front], [0.28, 0.28, 0.28], l.wall),
       );
-      m.tag('house/veranda');
-      veranda(1.5, 1.6, '#76828a', '#2f3a40', 2.4, 0.08);
-      across(-12.8, 1.2, 0.3, (x) => box(x, 1.45, front + 1.5, 0.05, 0.18, 0.05, '#2f3a40'));
-      box(-5.85, 1.53, front + 1.5, 14.6, 0.04, 0.05, '#2f3a40');
-      m.tag();
+      veranda({ depth: 1.5, roof: '#76828a', post: '#2f3a40', lace: '#2f3a40', slope: 0.1 });
       break;
     case 'federation':
       // Terracotta hipped roof, projecting front gable, roughcast band and fretwork veranda.
       pitchedRoof(l.accent, { pitch: 0.55, ridge: '#8c4a30' });
-      for (const side of [-1, 1])
-        roof('box', [-10.55 + side * 1.2, 2.25, front + 0.5], [2.8, 0.1, 1.6], l.accent, [
-          0,
-          0,
-          side * -0.6,
-        ]);
-      box(-10.55, 1.5, front + 0.04, 4.6, 0.3, 0.06, '#e6d8bd');
-      m.tag('house/veranda');
-      veranda(1.3, 1.5, '#a9573b', '#f1ece0', 2.2);
-      across(-8, 1.2, 0.45, (x) => box(x, 1.32, front + 1.3, 0.06, 0.22, 0.05, '#f1ece0'));
-      m.tag();
+      pitchedRoof(l.accent, {
+        x: -10.65,
+        z: -1.55,
+        w: 4.9,
+        d: 2.7,
+        along: 'z',
+        pitch: 0.6,
+        overhang: 0.25,
+        ends: [1],
+      });
+      m.front = { wall: 'brick', door: '#7d2f2a', frame: '#f1ece0', band: '#e6d8bd' };
+      veranda({ depth: 1.4, roof: '#a9573b', post: '#f1ece0', lace: '#f1ece0' });
       break;
     case 'cottage-wb':
       // Weatherboards, corrugated-iron gable, skillion veranda and a white picket fence.
-      weatherboards('#d6cfba');
+      m.front = { door: '#5f7d8a', frame: '#fbf8ee', boards: '#d2cab4' };
       pitchedRoof('#9aa4a8', { pitch: 0.5, ridge: '#7f898d' });
-      m.tag('house/veranda');
-      veranda(1.4, 1.45, '#a7b0b3', '#efece2', 3.2, 0.18);
+      veranda({ depth: 1.4, roof: '#a7b0b3', post: '#efece2' });
       m.tag('garden/picket-fence');
-      across(-13, 1.3, 0.35, (x) => box(x, 0.32, 3.2, 0.08, 0.55, 0.05, '#f4f2ea'));
-      box(-5.85, 0.45, 3.2, 14.5, 0.06, 0.05, '#f4f2ea');
+      // Along the lawn, as far as the driveway.
+      across(-13, -3.1, 0.35, (x) => box(x, 0.32, 3.2, 0.08, 0.55, 0.05, '#f4f2ea'));
+      box(-8.05, 0.45, 3.2, 10, 0.06, 0.05, '#f4f2ea');
       m.tag();
       break;
     case 'townhouse':
       // Flat roof, a timber-battened upper storey and a glass balcony.
-      flatRoof('#3d4247', { y: 1.74 });
-      roof('box', [-3.5, 2.45, -6.2], [9.6, 1.3, 9.2], l.wall);
-      roof('box', [-3.5, 3.14, -6.2], [9.9, 0.1, 9.5], '#2f3438');
-      across(-8.1, 1.1, 0.35, (x) => roof('box', [x, 2.45, -1.55], [0.1, 1.2, 0.06], l.accent));
+      flatRoof('#3d4247');
+      m.front = { door: '#c7a27c', frame: '#2b2f33', garage: '#c7a27c' };
+      facade('box', [-3.5, WALL_TOP + 1.3, -6.2], [9.6, 2.45, 9.2], l.wall);
+      facade('box', [-3.5, WALL_TOP + 2.58, -6.2], [9.9, 0.12, 9.5], '#2f3438');
+      across(-8.1, -4.9, 0.32, (x) =>
+        facade('box', [x, WALL_TOP + 1.3, -1.55], [0.1, 2.3, 0.08], l.accent),
+      );
+      for (const x of [-3.2, -0.6]) {
+        facade('box', [x, WALL_TOP + 1.25, -1.58], [2.1, 1.7, 0.06], '#2b2f33');
+        facade('box', [x, WALL_TOP + 1.25, -1.54], [1.95, 1.55, 0.05], '#7fa3b2', {
+          surface: 'glass',
+        });
+      }
       m.tag('house/balcony');
-      roof('box', [-3.5, 2.0, -0.95], [6.5, 0.55, 0.05], '#bfdbe6');
+      facade('box', [-3.5, WALL_TOP + 0.55, -0.9], [9.6, 0.85, 0.05], '#bfdbe6', {
+        surface: 'glass',
+      });
+      facade('box', [-3.5, WALL_TOP + 1, -0.9], [9.7, 0.06, 0.08], '#2f3438');
       m.tag();
       break;
     case 'creambrick':
       // Cream brick, a low hipped terracotta roof and a wrought-iron porch.
       pitchedRoof(l.accent, { pitch: 0.32, overhang: 0.5, ridge: '#8b4a31' });
+      m.front = { wall: 'brick', door: '#7a4a35', frame: '#fbf4dc', band: '#c98f63' };
+      // The porch over the front door, with its iron railings either side of the step.
       m.tag('house/porch');
-      roof('box', [-1.1, 1.45, front + 0.8], [3.6, 0.08, 1.8], l.accent);
-      for (const x of [-2.7, 0.5]) cylinder(x, 0.72, front + 1.6, 0.05, 1.4, '#2e3134');
-      across(-2.6, 0.4, 0.3, (x) => box(x, 0.55, front + 1.6, 0.04, 0.5, 0.04, '#2e3134'));
+      roof('box', [-5.8, 2.52, front + 0.8], [3.8, 0.1, 1.8], l.accent, [0.08, 0, 0]);
+      for (const x of [-7.5, -4.1]) {
+        facade('cylinder', [x, 1.25, front + 1.6], [0.1, 2.4, 0.1], '#2e3134');
+        const inner = x < -5.8 ? x + 0.75 : x - 0.75;
+        box((x + inner) / 2, 0.85, front + 1.6, 0.8, 0.04, 0.04, '#2e3134');
+        for (let i = 0; i <= 3; i++)
+          box(x + ((inner - x) * i) / 3, 0.5, front + 1.6, 0.03, 0.7, 0.03, '#2e3134');
+      }
       m.tag();
       break;
     case 'artdeco':
       // Flat roof with a stepped parapet, speed-line bands and a rounded front corner.
       flatRoof(l.wall, { parapet: l.wall });
-      roof('box', [-5.85, 2.3, front - 0.05], [5, 0.5, 0.25], l.wall);
-      roof('box', [-5.85, 2.6, front - 0.05], [2.4, 0.3, 0.25], l.wall);
-      for (const y of [1.35, 1.5, 1.65]) box(-5.85, y, front + 0.06, 14.5, 0.05, 0.05, l.accent);
-      cylinder(1.4, 0.95, front, 0.55, 1.7, l.wall);
+      facade('box', [-5.85, WALL_TOP + 0.55, front - 0.05], [5, 0.5, 0.25], l.wall);
+      facade('box', [-5.85, WALL_TOP + 0.9, front - 0.05], [2.4, 0.3, 0.25], l.wall);
+      m.front = { door: '#2f5f5d', frame: '#f7ede0', stripes: l.accent };
+      facade('cylinder', [1.3, WALL_TOP / 2 + 0.05, front - 0.1], [0.9, WALL_TOP, 0.9], l.wall);
       break;
     case 'postwar-wb': {
       // Weatherboards, a low corrugated gable, a small porch and a rotary clothesline.
-      weatherboards('#c4ccb1');
+      m.front = { door: '#8c5a4a', frame: '#f6f4e6', boards: '#bfc8ab' };
       pitchedRoof('#868e90', { pitch: 0.36, ridge: '#6f7779' });
       m.tag('house/porch');
-      roof('box', [-5.8, 1.4, front + 0.7], [3, 0.07, 1.4], '#969ea0', [0.15, 0, 0]);
+      roof('box', [-5.8, 2.45, front + 0.7], [3, 0.08, 1.5], '#969ea0', [0.15, 0, 0]);
+      for (const x of [-7.15, -4.45])
+        facade('cylinder', [x, 1.2, front + 1.3], [0.1, 2.3, 0.1], '#f6f4e6');
       m.tag('garden/clothesline');
-      const [cx, cz] = [-9, 6];
+      const [cx, cz] = [-11.4, 3.4];
       cylinder(cx, 1.0, cz, 0.05, 2.0, '#9aa0a2');
       for (const angle of [0, Math.PI / 2])
         box(cx, 1.95, cz, 2.6, 0.04, 0.04, '#9aa0a2', { rotation: [0, angle, 0] });
@@ -529,13 +571,23 @@ function buildMelbourneStyle(l, m) {
     }
     case 'beachhouse':
       // Weatherboards, a skillion roof and a raised timber deck with a balustrade.
-      weatherboards('#a7bcc6');
-      roof('box', [-5.85, 2.05, -6], [15.2, 0.12, 11], '#d9d6cc', [0.14, 0, 0]);
+      m.front = { door: '#e0a84f', frame: '#fdfcf6', boards: '#a3b8c2', step: null };
+      pitchedRoof('#d9d6cc', { pitch: 0.2, overhang: 0.6, ridge: '#c2bfb4' });
       m.tag('house/deck');
-      box(-5.85, 0.3, front + 1.5, 14.6, 0.12, 2.8, '#b28b62');
-      for (const x of [-13, -5.85, 1.3]) box(x, 0.15, front + 2.8, 0.15, 0.3, 0.15, '#8f6e4c');
-      across(-13, 1.3, 0.4, (x) => box(x, 0.65, front + 2.85, 0.05, 0.6, 0.05, l.accent));
-      box(-5.85, 0.97, front + 2.85, 14.6, 0.06, 0.08, l.accent);
+      box(-8.15, 0.3, front + 1.4, 10.1, 0.12, 2.8, '#b28b62');
+      for (const x of [-13, -8.1, -3.3]) box(x, 0.15, front + 2.7, 0.15, 0.3, 0.15, '#8f6e4c');
+      // The rail along its edge, open where the steps go down.
+      for (const [from, to] of [
+        [-13.1, -6.7],
+        [-4.9, -3.2],
+      ]) {
+        across(from, to, (to - from) / Math.round((to - from) / 0.4), (x) =>
+          box(x, 0.65, front + 2.72, 0.05, 0.6, 0.05, l.accent),
+        );
+        box((from + to) / 2, 0.97, front + 2.72, to - from, 0.06, 0.08, l.accent);
+        m.colliders.push({ x: (from + to) / 2, z: front + 2.72, w: to - from, d: 0.1 });
+      }
+      box(-5.8, 0.12, front + 3.05, 1.7, 0.2, 0.55, '#a37c55');
       m.tag();
       break;
   }
@@ -656,12 +708,12 @@ function addMelbourneStreet(l, m) {
     depth *= 0.95 + (i % 3) * 0.035;
     const wall = pick(look.walls, i),
       roofColor = pick(look.roofs, i),
-      height = 1.5 + i * 0.025,
+      height = 2.65 + i * 0.03,
       frontZ = z + (facing * depth) / 2;
     box(x, height / 2 + 0.05, z, width, height, depth, wall, { neighbour: true });
     if (look.roof === 'flat') {
       box(x, height + 0.12, z, width + 0.2, 0.16, depth + 0.2, roofColor);
-      if (look.upper) box(x - width * 0.15, height + 0.8, z, width * 0.7, 1.3, depth * 0.85, wall);
+      if (look.upper) box(x - width * 0.15, height + 1.2, z, width * 0.7, 2.2, depth * 0.85, wall);
     } else if (look.roof === 'skillion')
       box(x, height + 0.35, z, width + 0.5, 0.12, depth + 0.6, roofColor, {
         rotation: [facing * 0.14, 0, 0],
@@ -689,14 +741,14 @@ function addMelbourneStreet(l, m) {
       // Covered entry with two slim posts.
       const canopyX = x - width * 0.25,
         canopyZ = frontZ + facing * 0.5;
-      box(canopyX, 1.35, canopyZ, 1.1, 0.07, 0.9, roofColor);
+      box(canopyX, 2.35, canopyZ, 1.3, 0.08, 0.95, roofColor);
       for (const side of [-1, 1])
-        cylinder(canopyX + side * 0.48, 0.68, frontZ + facing * 0.9, 0.03, 1.32, wall);
+        cylinder(canopyX + side * 0.58, 1.17, frontZ + facing * 0.9, 0.04, 2.3, wall);
     } else if (i % 3 === 1) {
       // Projecting bay window on this lot.
-      box(x + width * 0.17, 0.85, frontZ + facing * 0.2, width * 0.37, 1, 0.4, wall);
+      box(x + width * 0.17, 1.35, frontZ + facing * 0.2, width * 0.37, 1.7, 0.4, wall);
       windows.push(
-        box(x + width * 0.17, 1.02, frontZ + facing * 0.41, width * 0.3, 0.6, 0.045, '#8abec5', {
+        box(x + width * 0.17, 1.55, frontZ + facing * 0.41, width * 0.3, 1.05, 0.045, '#8abec5', {
           opacity: 0.68,
         }),
       );
@@ -705,31 +757,31 @@ function addMelbourneStreet(l, m) {
       for (let j = 0; j < 5; j++)
         box(
           x + width * 0.15,
-          1.33 + j * 0.035,
+          2.16 + j * 0.05,
           frontZ + facing * 0.12,
           width * 0.39,
           0.018,
           0.16,
           roofColor,
         );
-      box(x + width * 0.15, 0.25, frontZ + facing * 0.3, width * 0.4, 0.25, 0.35, '#9a8870');
+      box(x + width * 0.15, 0.78, frontZ + facing * 0.2, width * 0.4, 0.24, 0.35, '#9a8870');
       for (const side of [-1, 0, 1])
         sphere(
           x + width * 0.15 + side * width * 0.12,
-          0.43,
-          frontZ + facing * 0.3,
-          0.18,
+          0.96,
+          frontZ + facing * 0.2,
+          0.17,
           '#79916a',
         );
     }
-    box(x - width * 0.25, 0.6, frontZ + facing * 0.03, 0.55, 1.0, 0.05, '#5b4636');
+    box(x - width * 0.25, 1.12, frontZ + facing * 0.03, 1, 2.1, 0.06, '#5b4636');
     windows.push(
-      box(x + width * 0.15, 1.0, frontZ + facing * 0.03, width * 0.35, 0.6, 0.05, '#8abec5', {
+      box(x + width * 0.15, 1.55, frontZ + facing * 0.03, width * 0.35, 1.1, 0.05, '#8abec5', {
         opacity: 0.68,
       }),
     );
     if (!look.attached)
-      box(x, 0.3, frontZ + facing * 1.6, width + 1.6, 0.4, 0.08, i % 2 ? '#f1ede2' : '#8d7a63');
+      box(x, 0.45, frontZ + facing * 1.6, width + 1.6, 0.7, 0.08, i % 2 ? '#f1ede2' : '#8d7a63');
     const type = 'neighbour' + (i + 1),
       parts = m.objects.slice(first);
     for (const part of parts) part.neighbourHouse = type;

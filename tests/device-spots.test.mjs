@@ -1,7 +1,6 @@
-import { addCommunityWorld } from '../public/world/community-world.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRegionalModel } from '../public/world/regions.js';
+import { buildWorldModel } from '../public/world/build-world.js';
 import { locations } from '../public/game/locations.js';
 import { missions, components } from '../public/quests/missions.js';
 import { HOME_AREAS } from '../public/world/home-areas.js';
@@ -17,9 +16,8 @@ import {
 
 const base = HOME_AREAS;
 const homes = ['legacy', ...locations.map((l) => l.id)].map((id) => {
-  const model = createRegionalModel(id),
+  const model = buildWorldModel(id),
     location = locations.find((l) => l.id === id);
-  addCommunityWorld(model, location);
   return {
     id,
     model,

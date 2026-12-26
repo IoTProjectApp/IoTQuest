@@ -58,6 +58,9 @@ export function importedModels(saved = IMPORTED) {
 export const IMPORTED_MODELS = importedModels();
 // Whether a model can play someone (a setting naming one since removed falls back to the cast).
 export const knownModel = (name) => BUILT_IN_MODELS.includes(name) || name in IMPORTED_MODELS;
+// Whether a model is a woman's body, whoever it plays: which way of walking suits it.
+export const isWomansBody = (name) =>
+  WOMEN.includes(name) || name === 'Jennifer' || !!IMPORTED_MODELS[name]?.woman;
 // The file (without .glb) a model is drawn from, far away (low) or near.
 export const modelFile = (name, low = false) =>
   name in IMPORTED_MODELS ? IMPORTED_MODELS[name].file.slice(0, -4) : name + (low ? '-low' : '');

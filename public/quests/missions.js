@@ -6,6 +6,7 @@ import { componentQuests } from './component-quests.js';
 import { logicQuests } from './logic-quests.js';
 import { catalogueQuests } from './catalogue-quests.js';
 import { landmarkQuests } from './landmark-quests.js';
+import { siteQuests } from './site-quests.js';
 import { catalogueComponents } from './catalogue-devices.js';
 import { solutionProgram } from './catalogue-program.js';
 import { guidedStarter } from '../sim/code-coach.js';
@@ -422,6 +423,7 @@ export const missions = [
   ...communityQuests,
   ...catalogueQuests,
   ...landmarkQuests,
+  ...siteQuests,
 ];
 // Changes made to built-in quests in the Quest Editor, then the quests written there, which come
 // last so the built-in quests keep their places.

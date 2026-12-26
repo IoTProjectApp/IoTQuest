@@ -1019,7 +1019,7 @@ export function updateCommunityWorld(model, state, seconds) {
     parts.shadow.size = [0.65, 0.015, 0.5];
     parts.shadow.pos = [origin.x + at.x, 0.18, origin.z + at.z];
     const walking = p.status === 'Walking',
-      phase = walking && !state.reduced ? Math.sin(sim.time * 8 + p.id) : 0;
+      phase = walking ? Math.sin(sim.time * 8 + p.id) : 0;
     const shirt = ['#72857c', '#ab7864', '#648396', '#9b9173', '#7a7189'][p.id % 5];
     const place = (mesh, side, y, ahead = 0) => {
       mesh.pos = [

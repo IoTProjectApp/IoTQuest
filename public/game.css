@@ -164,6 +164,7 @@ select,
 .wiring-row input[type='number'],
 .sky-date-label input,
 .advanced-form input,
+.spot-form input,
 .handin-form input,
 .dash-send input,
 .network-editors textarea {
@@ -1180,6 +1181,35 @@ progress::-moz-progress-bar {
   left: 16px;
 }
 .return-btn:hover,
+/* What can be done where the technician stands: work at a place, or set one up. */
+.world-work {
+  position: absolute;
+  bottom: 72px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-control);
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.world-work[hidden] {
+  display: none;
+}
+.world-work:hover {
+  background: var(--raised);
+}
+.world:has(.device-card:not([hidden])) .world-work {
+  display: none;
+}
 .quest-way:hover {
   background: var(--raised);
 }
@@ -1415,6 +1445,18 @@ progress::-moz-progress-bar {
 .mini-green {
   fill: #7f9463;
 }
+/* The work areas: nothing there yet, devices installed, or a program running. */
+.mini-site {
+  fill: #ededed;
+  stroke: #141415;
+  stroke-width: 1.5;
+}
+.mini-site.installed {
+  fill: var(--accent);
+}
+.mini-site.running {
+  fill: #3fbf7a;
+}
 .minimap i {
   position: absolute;
   width: 8px;
@@ -1538,6 +1580,12 @@ progress::-moz-progress-bar {
   color: transparent;
   font-size: 0;
   line-height: 0;
+}
+.area-marker.site.installed.is-dot:not(:hover, :focus-visible) {
+  background: var(--accent);
+}
+.area-marker.site.running.is-dot:not(:hover, :focus-visible) {
+  background: #3fbf7a;
 }
 /* A dot is easier to catch than it looks. */
 .is-dot::after {
@@ -3715,6 +3763,45 @@ dialog::backdrop {
   font-size: 13px;
   font-style: normal;
   font-variant-numeric: tabular-nums;
+}
+/* Places where devices can be set up. */
+.place-row {
+  display: flex;
+  align-items: center;
+}
+.place-row .quest-option {
+  flex: 1;
+}
+.place-dot {
+  width: 10px;
+  height: 10px;
+  margin: 4px 0;
+  border: 2px solid var(--text-3);
+  border-radius: 50%;
+}
+.place-dot.installed {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.place-dot.running {
+  border-color: #3fbf7a;
+  background: #3fbf7a;
+}
+.places-none {
+  margin: 0;
+  color: var(--text-2);
+}
+.spot-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.spot-form input {
+  min-height: 36px;
+}
+.spot-form .primary {
+  justify-self: start;
+  margin-top: 8px;
 }
 .needed-tag {
   display: block;

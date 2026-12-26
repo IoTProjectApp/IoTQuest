@@ -198,7 +198,8 @@ export class Feet {
 }
 
 // A weight on the end of a line, `length` metres below whatever carries it. hang() takes where it
-// is held and gives which way it hangs (a unit vector, down at rest).
+// is held and gives which way it hangs (a unit vector, down at rest). What slows it (drag) is the
+// grip, so it hangs straight down from a hand that goes steadily along.
 export class Swing {
   constructor(length, { drag = 2.2, widest = 0.75 } = {}) {
     Object.assign(this, { length, drag, widest, bob: null });
@@ -212,12 +213,13 @@ export class Swing {
     }
     const steps = Math.min(8, Math.max(1, Math.ceil(dt * 120))),
       h = dt / steps,
-      start = this.from;
+      start = this.from,
+      hand = [x, y, z].map((v, k) => (dt > 0 ? (v - start[k]) / dt : 0));
     for (let i = 1; i <= steps && h > 0; i++) {
       // The hand gets there evenly, not all at once.
       const at = [x, y, z].map((v, k) => start[k] + ((v - start[k]) * i) / steps),
         slower = Math.exp(-this.drag * h);
-      this.v = this.v.map((v) => v * slower);
+      this.v = this.v.map((v, k) => hand[k] + (v - hand[k]) * slower);
       this.v[1] -= G * h;
       const next = this.bob.map((b, k) => b + this.v[k] * h - at[k]);
       let l = Math.hypot(...next) || 1;

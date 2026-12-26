@@ -62,6 +62,14 @@ Each city's great building is also somewhere to work. Click it, or its name in t
 
 `public/world/landmark-places.js` holds each building's name, keeper and lamps, and where the bridge and forecourt are; `landmark-court.js` builds the forecourt. Devices that cannot draw the detailed look get a simpler building in the same place, with the same quests. A new city needs an entry in `landmark-places.js` as well as in `landmarks.js` and `scenes.js` (`tests/town-life.test.mjs` checks).
 
+#### Work areas all over town
+
+Every city has 18 outdoor work areas (`public/world/iot-site-list.js`), from footpath lights and a storm drain to a frog pond and a town clock. Each has a board for the devices, a beacon that shows how the work is going (grey: nothing installed, orange: installed, green: running) and equipment that does what the program says. Each also has a quest (158–175, `public/quests/site-quests.js`). `iot-sites.js` finds free, level ground within reach on foot for every one of them, whatever the city's layout, and builds the pad; `iot-site-fixtures.js` builds what stands on it. To add one, give it an entry in the list, a fixture and a quest at the end of the site quests (`tests/iot-sites.test.mjs` checks all three in every city).
+
+On open ground the technician can also put down areas of their own, up to eight per city: walk there and press E, or choose **Set up devices here**.
+
+Each place in the town has a controller of its own, with its own devices, wiring, program and readings. What is installed there stays, and a program left running goes on running when the technician walks on, after a reload too (`public/game/town-work.js`, run by `public/sim/town-worker.js`). Motion sensors there notice whoever walks past. The home is one place with one controller for all its rooms. **Places** lists everywhere devices can go, how the work there is going and how far it is.
+
 The destination globe has the same two looks: `public/ui/earth.js` draws the Earth from space, with coasts and borders from `countries.json`, painted deserts, mountains, forests and ice, made-up drifting cloud and the real bright stars.
 
 Software WebGL (some Chromebooks, and CI) and drivers that cannot run these shaders keep the plainer look, and players can choose it with **Settings → Detailed graphics**. `tests/browser/detailed-graphics.browser.mjs` draws both detailed looks, and three of the places, on CI's software WebGL, so a shader that does not compile fails the tests.
@@ -86,8 +94,9 @@ Everyone is dressed for who they are (`public/people/character-outfits.js`, draw
 
 #### Physics
 
-- **The technician** (`public/world/technician-body.js`) gathers speed and takes a moment to stop, slides along walls, climbs steps, falls and can jump. Top speed is what it always was, and distances do not depend on the frame rate.
-- **Bodies** (`public/people/body-motion.js` for the sums, `three-body.js` for the bones): people lean into a run and out of a turn, rock when walked into, bend at the knees on landing, keep their feet where they stand while they turn, and look at whoever is near. Toolboxes swing and packs bounce. The nearest fifteen people have this; everyone else only plays their clips.
+- **The technician** (`public/world/technician-body.js`) sets off at a walk, breaks into a run if the key is held, and takes a moment to stop, slides along walls, climbs steps, falls and can jump. Top speed is what it always was, and distances do not depend on the frame rate.
+- **Bodies** (`public/people/body-motion.js` for the sums, `three-body.js` for the bones): people lean into a run and out of a turn, rock when walked into, bend at the knees on landing, keep their feet where they stand while they turn, and look at whoever is near. Packs bounce. The nearest fifteen people have this; everyone else only plays their clips.
+- **What they carry** (`public/people/three-hands.js`): the technician's toolbox hangs from a closed fist on a straight arm, which its weight keeps nearly still. A tablet lies on the fingers with the thumb over its edge: up to read once they have stood a moment, down at their side on the move and while they talk.
 - **Loose things** (`public/world/loose-things.js`): balls, boxes, parcels, cones and buckets can be kicked, pushed and knocked over. They fall, roll, bounce and stack, and sleep once they lie still. `loose-spots.js` says where they are put, always on free floor away from doors' and rooms' standing places. They never block the technician and no quest depends on them.
 - **People walked into** step aside and come back (`GivingWay`). This only moves how they are drawn: routes and the traffic simulation are unchanged.
 
@@ -99,7 +108,8 @@ three.js is vendored in `public/vendor/` (pinned in `package.json`; refresh with
 
 The seventeen people are the game's own, made by `scripts/people` from MakeHuman's CC0 bodies, clothes and hair; they are in `public/models/people`, packed (`packed-model.js`), in this repository, so nothing has to be downloaded and no key is needed. [`scripts/people/README.md`](scripts/people/README.md) says how to change or add one, and holds the credits. How they move and behave is in `public/people/`:
 
-- **Walking** (`gait.js`): every movement was recorded from a real person (the Carnegie Mellon motion capture library). A stroll has short, slow steps and a hurry long, quick ones, a brisk walk turns into a jog in step, and long legs take longer strides. A foot that is down stays where it is until it is lifted (`Feet` in `body-motion.js`).
+- **Walking** (`gait.js`): every movement was recorded from a real person (the Carnegie Mellon motion capture library). A stroll has short, slow steps and a hurry long, quick ones, a brisk walk turns into a jog in step, and long legs take longer strides. A foot that is down stays where it is until it is lifted (`Feet` in `body-motion.js`). Nobody glides: whoever moves takes steps, also with reduced motion, and their legs keep up when the clock is sped up. The technician walks on while the clock is stopped.
+- **Posture**: a recording holds the actor's body, not ours, so `scripts/people/clips.py` levels the head (`poise`), lets the arms hang and swing at the sides (`hang`) and rests the fingers together (`hands`). `tests/people-posture.test.mjs` measures the result on the real skeletons, and how the technician holds the toolbox and the tablet.
 - **Standing** (`liveliness.js`): nobody stands the same way for long, or the same way as the person beside them.
 - **Faces** (`liveliness.js`, `three-face.js`): they blink, their eyes move from point to point and find whoever they are with, their lips move while they speak, and they breathe.
 - **Being with others** (`company.js`): two people standing together turn to each other and talk, one at a time. In a chat the resident talks and the technician listens, then the other way round, for as long as the words take to say. Residents wave when the technician comes by, and it shows in their faces when a quest went well or badly.

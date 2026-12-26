@@ -254,8 +254,10 @@ export function communityRoomBounds(room) {
   if (room[3]?.bounds) return { ...room[3].bounds };
   return { minX: room[1] - 2.29, maxX: room[1] + 2.29, minZ: room[2] - 2.4, maxZ: room[2] + 2.4 };
 }
+// How far round an area's point things can matter to what is put up there, in metres.
+const AROUND = 25;
 // avoid(x, z): places kept for when there is no other, such as the driveway.
-export function deviceSpots(devices, areas, colliders = [], rooms = [], avoid = () => false) {
+export function deviceSpots(devices, areas, solids = [], rooms = [], avoid = () => false) {
   const spots = new Map(),
     taken = [],
     floors = new Map();
@@ -267,6 +269,12 @@ export function deviceSpots(devices, areas, colliders = [], rooms = [], avoid = 
     const namedRoom = rooms.find((r) => r[0] === a[0]);
     const native = namedRoom?.[3]?.community;
     const roomBounds = native ? communityRoomBounds(namedRoom) : undefined;
+    const [ax, , az] = toWorld({ x: a[1], y: a[2] }),
+      colliders = solids.filter(
+        (c) =>
+          Math.abs(c.x - ax) < (c.w ?? 0) / 2 + AROUND &&
+          Math.abs(c.z - az) < (c.d ?? 0) / 2 + AROUND,
+      );
     const [cx, , cz] = toWorld(findFree({ x: a[1], y: a[2] }, colliders, roomBounds)),
       [lx, , lz] = toWorld(findFree({ x: a[1], y: a[2] + 5 }, colliders, roomBounds)),
       room = rooms.find(

@@ -492,7 +492,8 @@ function logoOn({ text, color }, at) {
   return mesh;
 }
 
-// A belt round the hips with a buckle, a pouch of tools on the right and a meter on the left.
+// A belt round the hips with a buckle, a pouch of tools on the right and a meter on the left, both
+// behind the hip, where the arms swing clear of them.
 export function toolBelt(
   { color = '#33302c', pouch = '#3d3a35', low = 0 },
   body,
@@ -529,7 +530,7 @@ export function toolBelt(
     ...on(PI / 2, 0.012, 0),
     of: 'metal',
   });
-  const right = on(PI + 0.12, 0.034, 0.068);
+  const right = on(PI * 1.23, 0.034, 0.068);
   kit.add(softBox(0.125, 0.13, 0.055, 0.016), pouch, right);
   kit.add(softBox(0.129, 0.034, 0.06, 0.012), color, {
     ...right,
@@ -540,13 +541,17 @@ export function toolBelt(
     screwdriver(
       kit,
       c,
-      [right.at[0] - 0.012, right.at[1] + 0.066, right.at[2] + s],
+      [
+        right.at[0] + Math.sin(PI * 1.23) * s,
+        right.at[1] + 0.066,
+        right.at[2] - Math.cos(PI * 1.23) * s,
+      ],
       0.06 * (i - 1),
     );
   });
   // A small pouch behind it and a yellow meter with its dial on the left.
-  kit.add(softBox(0.085, 0.1, 0.045, 0.014), pouch, on(PI * 1.32, 0.026, 0.05));
-  const meter = on(-0.15, 0.03, 0.062);
+  kit.add(softBox(0.085, 0.1, 0.045, 0.014), pouch, on(PI * 1.55, 0.026, 0.05));
+  const meter = on(-0.72, 0.03, 0.062);
   kit.add(softBox(0.068, 0.115, 0.034, 0.01), '#e0a21c', {
     ...meter,
     of: 'hard',
@@ -564,14 +569,15 @@ export function toolBelt(
   return kit.group(shadows);
 }
 
-// A pocket with a flap on the outside of a thigh, with pale edging. side: 1 for the left leg.
+// A pocket with a flap on the outside of a thigh, with pale edging. side: 1 for the left leg. (The
+// right one lies flatter: the toolbox hangs beside it.)
 export function cargoPocket({ color, trim }, side, hip, knee, outline, shadows) {
   const kit = new Kit(),
     y = hip.y + (knee.y - hip.y) * 0.62,
     centre = v3((hip.x + knee.x) / 2, y, (hip.z + knee.z) / 2),
     a = side > 0 ? 0 : PI,
     r = min(0.13, outline.ring(centre, a, 0.03) || 0.08),
-    at = [centre.x + cos(a) * (r - 0.004), y, centre.z - 0.004],
+    at = [centre.x + cos(a) * (r - (side > 0 ? 0.004 : 0.012)), y, centre.z - 0.004],
     turn = [0, -a + PI / 2, 0],
     up = (dy, out = 0) => [at[0] + cos(a) * out, y + dy, at[2]];
   kit.add(softBox(0.12, 0.145, 0.03, 0.012), color, { at, turn });

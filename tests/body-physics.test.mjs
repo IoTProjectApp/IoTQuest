@@ -7,11 +7,13 @@ import {
   HOME_BOUNDS,
   TechnicianBody,
   TOP_SPEED,
+  WALK_SPEED,
 } from '../public/world/technician-body.js';
 import { KINDS, LooseThings, rotationOf, turned } from '../public/world/loose-things.js';
 import { Carriage, Feet, Swing, bentLeg } from '../public/people/body-motion.js';
 import { collides, fromWorld, modelMatrix, toWorld } from '../public/world/world-math.js';
 import { World3D } from '../public/world/world3d.js';
+import { CLIPS } from '../public/people/character-clips.js';
 import { locations } from '../public/game/locations.js';
 import { baseEnv } from '../public/quests/missions.js';
 
@@ -26,12 +28,14 @@ function walk(body, from, wish, seconds, options = open, dt = FRAME) {
   return player;
 }
 
-test('the technician gathers speed, runs at the pace they always did, and takes a moment to stop', () => {
+test('the technician sets off at a walk, breaks into a run, and takes a moment to stop', () => {
   const body = new TechnicianBody();
   let player = body.steer(fromWorld(-5, 0), AHEAD, FRAME, open);
   assert.ok(body.speed > 0 && body.speed < TOP_SPEED / 4, 'not at full speed at once');
+  player = walk(body, player, AHEAD, 0.4);
+  assert.ok(Math.abs(body.speed - WALK_SPEED) < 0.01, 'walking at first');
   player = walk(body, player, AHEAD, 0.6);
-  assert.ok(Math.abs(body.speed - TOP_SPEED) < 0.01);
+  assert.ok(Math.abs(body.speed - TOP_SPEED) < 0.01, 'then as fast as they go');
   const [x] = toWorld(player);
   player = walk(body, player, STOP, 0.6);
   const slid = toWorld(player)[0] - x;
@@ -371,7 +375,7 @@ test('the technician kicks the football in the game, and nothing lying about sto
   world.communityView = false;
   // The camera behind them, so that "up" is towards the ball.
   world.yaw = -Math.PI / 2;
-  for (let i = 0; i < 45; i++) {
+  for (let i = 0; i < 70; i++) {
     state.player = world.steer(state.player, ['up'], FRAME);
     step();
   }
@@ -379,6 +383,112 @@ test('the technician kicks the football in the game, and nothing lying about sto
   assert.ok(Math.hypot(ball.p[0] - from[0], ball.p[2] - from[2]) > 0.5, 'and it flew');
 });
 
+test('the technician walks as their own body does, and has the tablet up only once they stand', () => {
+  for (const [appearance, walk] of [
+    ['🧑‍🔧', /^FemaleWalk/],
+    ['👩🏽‍🔧', /^FemaleWalk/],
+    ['👨🏻‍🔧', /^Walking/],
+  ]) {
+    const { world, state, step } = play('legacy', { appearance }),
+      technician = () => step().characters.find((c) => c.key === 'player');
+    step(3);
+    world.communityView = false;
+    const seen = new Set();
+    for (let i = 0; i < 24; i++) {
+      state.player = world.steer(state.player, ['up'], FRAME);
+      const now = technician();
+      assert.ok(!now.holds && !now.reads, 'down on the way');
+      for (const { name } of now.clips) if (/Walk/.test(name)) seen.add(name);
+    }
+    assert.ok(seen.size && [...seen].every((name) => walk.test(name)), [...seen].join());
+    for (let i = 0; i < 20; i++) state.player = world.steer(state.player, [], FRAME);
+    assert.ok(!technician().holds, 'not the moment they stop');
+    step(90);
+    assert.ok(technician().holds, 'up once they stand');
+    state.talkingNpc = 'Maya';
+    assert.ok(!technician().holds, 'and down to talk');
+  }
+  // With reduced motion it stays at their side: nothing springs up and down.
+  const still = play('legacy', { reduced: true });
+  still.step(90);
+  assert.ok(!still.step().characters.find((c) => c.key === 'player').holds);
+});
+
+test('nobody glides: whoever moves takes steps, however the clock goes and with reduced motion', () => {
+  // The ground a character's steps cover from one frame to the next, by their clip.
+  const covers = (was, now) => {
+    const top = (c) => c.clips.reduce((a, b) => (b.weight > a.weight ? b : a)),
+      [from, to] = [top(was), top(now)],
+      { duration, stride, strides = 1 } = CLIPS[to.name];
+    if (!stride || from.name !== to.name) return null;
+    const on = (to.time - from.time + duration) % duration;
+    return (on / duration) * stride * (now.reach ?? 1) * (now.scale ?? 1);
+  };
+  for (const [name, options, slack] of [
+    ['as usual', {}, 0.2],
+    ['with reduced motion', { reduced: true }, 0.2],
+    ['with the clock stopped', { speed: 0, paused: true }, 0.2],
+    ['with the clock at 4×', { speed: 4 }, 0.2],
+    ['with the clock at 12×', { speed: 12 }, 0.2],
+  ]) {
+    const { world, state, step } = play('legacy', options),
+      way = new Map();
+    let before = new Map();
+    const player = [state.player.x, state.player.y];
+    for (let i = 0; i < 360; i++) {
+      // Up and down the garden path, a second and a half each way.
+      state.player = world.steer(state.player, [i % 180 < 90 ? 'up' : 'down'], FRAME, {
+        reduced: !!options.reduced,
+      });
+      const { characters } = step(1),
+        now = new Map(characters.map((c) => [c.key, c]));
+      for (const [key, c] of now) {
+        const was = before.get(key);
+        if (!was || !(key === 'player' || key.startsWith('walker:')) || i % 90 < 30) continue;
+        const moved = Math.hypot(c.x - was.x, c.z - was.z),
+          sum = way.get(key) ?? { moved: 0, stepped: 0 };
+        way.set(key, sum);
+        if (moved < 0.002 || moved > 1) continue;
+        const by = covers(was, c);
+        if (by === null && CLIPS[c.clips[0].name].stride) continue;
+        sum.moved += moved;
+        sum.stepped += by ?? 0;
+      }
+      before = now;
+    }
+    assert.notDeepEqual([state.player.x, state.player.y], player);
+    const movers = [...way].filter(([, w]) => w.moved > 1);
+    assert.ok(
+      movers.some(([key]) => key === 'player'),
+      name,
+    );
+    if (!options.paused) assert.ok(movers.length > 1, name + ': townspeople are about');
+    for (const [key, { moved, stepped }] of movers)
+      assert.ok(
+        Math.abs(stepped / moved - 1) < slack,
+        `${name}, ${key} went ${moved.toFixed(1)} m on ${stepped.toFixed(1)} m of steps`,
+      );
+  }
+});
+test('everyone on their feet stands on the ground, in every kind of town', () => {
+  for (const id of ['legacy', 'kyoto', 'marrakech', 'gippsland']) {
+    const { world, step } = play(id),
+      wrong = new Set();
+    let looked = 0;
+    for (let i = 0; i < 40; i++)
+      for (const c of step(20).characters) {
+        // (Players jump, and children climb and slide.)
+        if (!c.physical || /^(basketball|football|child):/.test(c.key)) continue;
+        looked++;
+        const gap = c.y - world.ground.height(c.x, c.z, c.y + 0.1);
+        // Coming down a kerb takes them a few frames.
+        if (Math.abs(gap) > (c.key.startsWith('walker:') ? 0.13 : 0.02))
+          wrong.add(`${c.key} ${gap.toFixed(2)}`);
+      }
+    assert.deepEqual([...wrong], [], id);
+    assert.ok(looked > 2000, id + ' ' + looked);
+  }
+});
 test('a jump, reduced motion and a pause', () => {
   const { world, state, step } = play('legacy');
   step(3);
@@ -396,6 +506,16 @@ test('a jump, reduced motion and a pause', () => {
   world.render(10, 0);
   assert.equal(world.step, 0);
   assert.ok(state.player);
+  // With the town's clock stopped the technician is still the player's, to walk about and jump.
+  const held = play('legacy', { speed: 0, paused: true }),
+    technician = () => held.step().characters.find((c) => c.key === 'player');
+  held.step(3);
+  assert.equal(held.world.step, 0);
+  const { y } = technician();
+  held.world.jump();
+  held.step(12);
+  assert.ok(technician().y > y + 0.3);
+  assert.ok(technician().step > 0);
 });
 
 test('people nearby look at the technician, and those walked into are moved and drawn moved', () => {

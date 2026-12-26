@@ -29,6 +29,11 @@ export const LOCKS = {
     reason:
       "The city's landmark and the forecourt before it are built as one place, with the bridge that leads there.",
   },
+  site: {
+    name: 'Work area',
+    reason:
+      'The outdoor work areas find their own free ground each time the world is built, so they stay clear of whatever you place.',
+  },
   terrain: {
     name: 'Hills',
     reason:

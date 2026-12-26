@@ -53,6 +53,7 @@ const NOT_FURNITURE = [
   'fountainRipple',
   'landscape',
   'sectionIndicator',
+  'iotSite',
 ];
 const isThing = (m) => !NOT_FURNITURE.some((k) => m[k]);
 const plain = (v) =>
@@ -242,7 +243,8 @@ function take(model, piece) {
       Math.abs(k.z - mid[1]) <= deep / 2 + 0.05 &&
       k.w <= wide + 0.6 &&
       k.d <= deep + 0.6 &&
-      k.editLock !== 'property',
+      k.editLock !== 'property' &&
+      k.editLock !== 'site',
     grouped = from.group && !from.box ? model.colliders.filter((k) => own.has(k.editGroup)) : [],
     found = from.open ? [] : grouped.length ? grouped : model.colliders.filter(here),
     colliders = found.map((k) => {

@@ -107,6 +107,120 @@ def upright(clip, lean=0.02):
     return clip
 
 
+# ---- Head, neck and shoulders ----------------------------------------------------------------------
+def facing_of(turns, name):
+    """How a bone is turned away from rest: its turn to the left, up and over to the right (radians,
+    one a frame), as someone who faces +z."""
+    q = q_mul(turns, np.broadcast_to(q_inv(REST_Q[name]), turns.shape))
+    ahead, side, up = (q_turn(q, np.broadcast_to(v, (len(q), 3))) for v in np.eye(3)[[2, 0, 1]])
+    yaw, pitch = np.arctan2(ahead[:, 0], ahead[:, 2]), np.arcsin(np.clip(ahead[:, 1], -1, 1))
+    level = q_mul(q_axis([0, 1, 0], yaw), q_axis([1, 0, 0], -pitch))
+    roll = np.arctan2((side * q_turn(level, np.broadcast_to([0, 1.0, 0], side.shape))).sum(1), (up * q_turn(level, np.broadcast_to([0, 1.0, 0], side.shape))).sum(1))
+    return np.unwrap(yaw), pitch, roll
+
+
+def carry(clip, bone, turn):
+    """Turns a bone and everything that hangs from it (turn: in the world's axes, one a frame)."""
+    moved = {bone}
+    for name in NAMES:
+        if BONES[name][0] in moved:
+            moved.add(name)
+    for name in moved:
+        clip.turns[:, I[name]] = q_mul(turn, clip.turns[:, I[name]])
+
+
+def poise(clip, turn=0.6, nod=0.5, tilt=0.3, widest=0.6, look=0.0, face=None):
+    """Heads held as people hold them. An actor's cap of markers sits a little askew, and some stood
+    looking off to one side: so on average the head is level and straight ahead (look: up from
+    there), and it moves about that by a part of what it did (turn, nod and tilt: how much of it;
+    widest: the furthest to either side). The neck bends halfway from the chest to the head, the
+    back stands straight over the hips and neither shoulder hangs lower.
+    face: which way is ahead (radians; None: the way the hips face)."""
+    n = len(clip)
+    at = q_axis([0, 1, 0], np.full(n, np.median(clip.heading()) if face is None else face))
+    about = lambda name: facing_of(q_mul(q_inv(at), clip.of(name)), name)
+    x, z = (q_turn(at, np.broadcast_to(v, (n, 3))) for v in np.eye(3)[[0, 2]])
+    turned = lambda axis, angle: np.concatenate([axis * np.sin(angle / 2), np.full((n, 1), np.cos(angle / 2))], 1)
+    # The back: no lasting lean to one side.
+    head = clip.of('Head').copy()
+    _, _, roll = about('Spine2')
+    for bone in ('Spine', 'Spine1', 'Spine2'):
+        carry(clip, bone, turned(z, -roll.mean() / 3))
+    # The shoulders: as low as each other. The arms go with them but keep their own way of hanging.
+    places = clip.places()
+    drop = [np.arcsin(np.clip((places[:, I[s + 'Arm'], 1] - places[:, I[s + 'Shoulder'], 1]) / np.linalg.norm(clip.body.along[I[s + 'Arm']]), -1, 1)).mean() for s in ('Left', 'Right')]
+    for side, sign, own in (('Left', 1, drop[0]), ('Right', -1, drop[1])):
+        clip.turns[:, I[side + 'Shoulder']] = q_mul(turned(z, sign * (sum(drop) / 2 - own)), clip.of(side + 'Shoulder'))
+    # The head.
+    yaw, pitch, roll = facing_of(q_mul(q_inv(at), head), 'Head')
+    soft = lambda v, most: most * np.tanh(v / most)
+    yaw = soft((yaw - np.median(yaw)) * turn, widest)
+    pitch = soft((pitch - pitch.mean()) * nod, 0.35) + look
+    roll = soft((roll - roll.mean()) * tilt, 0.12)
+    now = q_mul(q_mul(q_mul(q_mul(at, q_axis([0, 1, 0], yaw)), q_axis([1, 0, 0], -pitch)), q_axis([0, 0, 1], roll)), np.broadcast_to(REST_Q['Head'], (n, 4)))
+    halfway(clip, now)
+    return clip
+
+
+def halfway(clip, head):
+    """Sets the head's turns, and the neck halfway to them from the chest's."""
+    away = lambda q, name: q_mul(q, np.broadcast_to(q_inv(REST_Q[name]), q.shape))
+    neck = q_blend(away(clip.of('Spine2'), 'Spine2'), away(head, 'Head'), np.full(len(clip), 0.5))
+    clip.turns[:, I['Neck']] = q_mul(neck, np.broadcast_to(REST_Q['Neck'], neck.shape))
+    carry(clip, 'Head', q_mul(head, q_inv(clip.of('Head'))))
+
+
+# ---- Arms ----------------------------------------------------------------------------------------
+def hang(clip, upper=-3, elbow=13, palm=12, swing=None, give=0.7, face=None):
+    """Arms that hang the way they do. The recordings' markers put the hands well ahead of the hips,
+    the elbows half bent and some palms turned back. So on average, while an arm hangs (not while it
+    does something), its upper half points `upper` degrees ahead of straight down, the elbow bends by
+    `elbow` and the palm faces the thigh, turned back by `palm`. What it does about that average stays.
+    swing: how far the upper arm goes from back to front, in degrees (None: as recorded).
+    give: how much of the elbow's own bending stays. face: as for poise()."""
+    n = len(clip)
+    yaw = smooth(np.unwrap(clip.heading())[:, None], 6)[:, 0] if face is None else np.full(n, float(face))
+    at = q_axis([0, 1, 0], yaw)
+    left, up, front = (q_turn(at, np.broadcast_to(v, (n, 3))) for v in np.eye(3))
+    unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-6)
+    dot = lambda a, b: (a * b).sum(1)
+    turned = lambda axis, angle: np.concatenate([axis * np.sin(angle / 2)[:, None], np.cos(angle / 2)[:, None]], 1)
+    for side, sign in (('Left', 1), ('Right', -1)):
+        places = clip.places()
+        a, b, c = (places[:, I[side + bone]] for bone in ('Arm', 'ForeArm', 'Hand'))
+        u, w = unit(b - a), unit(c - b)
+        ahead = np.degrees(np.arctan2(dot(u, front), -dot(u, up)))
+        bent = np.degrees(np.arccos(np.clip(dot(u, w), -1, 1)))
+        # How much the arm just hangs: not bent at the elbow, nor raised.
+        rest = np.clip((78 - bent) / 30, 0, 1) * np.clip((-dot(u, up) - 0.6) / 0.25, 0, 1)
+        rest = smooth(ease(rest)[:, None], 4)[:, 0]
+        if rest.sum() < 0.08 * n:
+            continue
+        mean = lambda v: (v * rest).sum() / rest.sum()
+        much = 1 if swing is None else np.clip(swing / max(np.ptp(ahead), 1), 0.5, 2)
+        carry(clip, side + 'Arm', turned(left, -np.radians(upper + (ahead - mean(ahead)) * much - ahead) * rest))
+        # The elbow, about its own hinge (bending brings the hand to the front).
+        places = clip.places()
+        a, b, c = (places[:, I[side + bone]] for bone in ('Arm', 'ForeArm', 'Hand'))
+        u, w = unit(b - a), unit(c - b)
+        hinge = unit(np.cross(u, w) - 0.05 * left)
+        less = np.maximum(elbow + (bent - mean(bent)) * give, 3) - bent
+        carry(clip, side + 'ForeArm', turned(hinge, np.radians(less) * rest))
+        # The palm: half of the turn in the forearm, half at the wrist.
+        places = clip.places()
+        w = unit(places[:, I[side + 'Hand']] - places[:, I[side + 'ForeArm']])
+        hand = clip.of(side + 'Hand')
+        faces = q_turn(q_mul(hand, np.broadcast_to(q_inv(REST_Q[side + 'Hand']), hand.shape)), np.broadcast_to([0, -1.0, 0], (n, 3)))
+        inward = unit(-sign * left - w * dot(-sign * left, w)[:, None])
+        back = np.cross(w, inward)
+        back = np.where(dot(back, front)[:, None] > 0, -back, back)
+        now = np.degrees(np.arctan2(dot(faces, back), dot(faces, inward)))
+        half = turned(np.cross(inward, back), np.radians(palm - mean(now)) * rest / 2)
+        carry(clip, side + 'ForeArm', half)
+        carry(clip, side + 'Hand', half)
+    return clip
+
+
 def slide(clip, travel=(0, 0)):
     """How fast feet that are on the floor slip along it: the mean, in cm a second."""
     n, seen = len(clip), []
@@ -305,10 +419,22 @@ def in_place(clip, travel):
 
 
 # ---- Hands ---------------------------------------------------------------------------------------
-CURL = {'Index': (10, 20, 12), 'Middle': (15, 25, 15), 'Ring': (19, 28, 17), 'Pinky': (22, 28, 18), 'Thumb': (4, 12, 10)}
+# How far each joint bends (degrees, from the knuckle out) in a relaxed hand and in a fist.
+CURL = {'Index': (17, 27, 14), 'Middle': (22, 32, 17), 'Ring': (26, 35, 19), 'Pinky': (29, 35, 19), 'Thumb': (0, 10, 12)}
+FIST = {'Index': (62, 88, 48), 'Middle': (66, 90, 50), 'Ring': (70, 92, 50), 'Pinky': (74, 92, 48), 'Thumb': (8, 38, 42)}
+# Bodies are modelled with their fingers apart. How far each turns (degrees, towards the thumb) to lie
+# beside the next, and, when the hand is open, to be a little apart.
+BESIDE = {'Index': -7, 'Middle': 2.5, 'Ring': 9.5, 'Pinky': 16}
+APART = {'Index': 0, 'Middle': 2.5, 'Ring': 5, 'Pinky': 6}
+# Which way the thumb's first bone points: degrees out to its side and out of the palm, as modelled,
+# at rest beside the hand, and open.
+THUMB = {'made': (61, 44), 'beside': (36, 24), 'open': (50, 32)}
 
 
-THUMB_IN = np.radians(27)
+
+def thumb_way(name, side):
+    out, off = np.radians(THUMB[name])
+    return np.array([(-1 if side == 'Left' else 1) * np.sin(out) * np.cos(off), np.cos(out) * np.cos(off), np.sin(off)])
 
 
 def hands(clip, left=1.0, right=1.0, life=0.3, seed=1):
@@ -316,32 +442,31 @@ def hands(clip, left=1.0, right=1.0, life=0.3, seed=1):
     raised and moves. left, right: 1 relaxed, 0 flat, 3 a fist (a number, or one a frame)."""
     random = np.random.default_rng(seed)
     places = clip.places()
+    n = len(clip)
     for side, amount in (('Left', left), ('Right', right)):
-        amount = np.broadcast_to(np.asarray(amount, float), len(clip))
+        amount = np.broadcast_to(np.asarray(amount, float), n)
         hand = places[:, I[side + 'Hand']]
         speed = np.linalg.norm(np.gradient(hand, axis=0), axis=1) * FPS
         raised = np.clip((hand[:, 1] - 0.95) / 0.35, 0, 1)
         open_ = smooth((raised * np.clip(speed / 1.2, 0, 1))[:, None], 4)[:, 0]
-        for f, finger in enumerate(FINGERS):
-            drift = smooth(random.standard_normal((len(clip), 1)), 12)[:, 0]
+        # (y along the fingers, z out of the palm: a turn about z is towards the left hand's thumb.)
+        sign = 1 if side == 'Left' else -1
+        for finger in FINGERS:
+            drift = smooth(random.standard_normal((n, 1)), 12)[:, 0]
             drift = np.clip(drift / (drift.std() + 1e-6), -2, 2) * life * 0.2
-            for k, angle in enumerate(CURL[finger], 1):
+            much = np.clip(amount * (1 - 0.65 * open_ * life / 0.3) + drift, 0, 3)
+            for k, (loose, tight) in enumerate(zip(CURL[finger], FIST[finger]), 1):
                 bone, above = I[f'{side}Hand{finger}{k}'], NAMES.index(BONES[f'{side}Hand{finger}{k}'][0])
-                rest = q_mul(q_inv(REST_Q[NAMES[above]]), REST_Q[NAMES[bone]])
-                turn = np.radians(angle) * np.clip(amount * (1 - 0.65 * open_ * life / 0.3) + drift, 0, 3.4)
-                # (Bodies are modelled with their fingers apart; at rest they lie side by side.)
-                spread = 0
-                if k == 1 and finger not in ('Thumb', 'Middle'):
-                    spread = {'Index': 1, 'Ring': -0.6, 'Pinky': -1.4}[finger] * (0.06 * open_ - 0.09 * (1 - open_))
+                rest = np.broadcast_to(q_mul(q_inv(REST_Q[NAMES[above]]), REST_Q[NAMES[bone]]), (n, 4))
+                turn = np.radians(np.where(much < 1, loose * much, loose + (tight - loose) * (much - 1) / 2))
                 if k == 1 and finger == 'Thumb':
-                    # The thumb, modelled well out from the hand, comes in beside it.
-                    own = REST_Q[NAMES[bone]]
-                    come_in = q_axis([0, 1, 0], np.array([THUMB_IN if side == 'Left' else -THUMB_IN]))[0]
-                    rest = q_mul(rest, q_mul(q_mul(q_inv(own), come_in), own))
-                clip.turns[:, bone] = q_mul(
-                    q_mul(clip.turns[:, above], np.broadcast_to(rest, (len(clip), 4))),
-                    q_mul(q_axis([0, 0, 1], np.full(len(clip), 1.0) * spread * (1 if side == 'Left' else -1)), q_axis([1, 0, 0], turn)),
-                )
+                    made, beside, wide = (np.broadcast_to(thumb_way(name, side), (n, 3)) for name in ('made', 'beside', 'open'))
+                    lies = q_blend(q_between(made, beside), q_between(made, wide), open_)
+                    rest = q_mul(lies, rest)
+                elif k == 1:
+                    lies = BESIDE[finger] + (APART[finger] - BESIDE[finger]) * open_
+                    rest = q_mul(q_axis([0, 0, 1], np.radians(lies) * sign), rest)
+                clip.turns[:, bone] = q_mul(q_mul(clip.turns[:, above], rest), q_axis([1, 0, 0], turn))
             clip.turns[:, I[f'{side}Hand{finger}4']] = clip.turns[:, I[f'{side}Hand{finger}3']]
     return clip
 

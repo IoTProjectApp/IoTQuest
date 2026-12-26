@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorldModel } from '../public/world/world-model.js';
 import { World3D, frustumTest, isSoftwareRenderer } from '../public/world/world3d.js';
+import { geometry } from '../public/world/world-geometry.js';
 import { drawsInSoftware } from '../public/world/world-renderer-webgl.js';
 import { locations } from '../public/game/locations.js';
 import {
@@ -420,7 +421,11 @@ test('every destination renders finite geometry through daylight, storms, Sky an
       });
       world.render(1, 0.016);
       for (const mesh of world.model.objects) {
-        assert.ok(world.geometries[mesh.shape], location.id + ' known geometry ' + mesh.shape);
+        // (Shapes made at run time reach the renderer when they are first drawn.)
+        assert.ok(
+          world.geometries[mesh.shape] || geometry(mesh.shape).count,
+          location.id + ' known geometry ' + mesh.shape,
+        );
         assert.ok(mesh.pos.every(Number.isFinite), location.id + ' finite position');
         assert.ok(mesh.rotation.every(Number.isFinite), location.id + ' finite rotation');
         assert.ok(

@@ -202,15 +202,15 @@ export function digits(kit, { x = 0, y = 0, z, count = 3, height = 0.09, color =
     });
   }
   let shown = null;
-  return (value, lit = true) => {
+  return (value, lit = true, shade = color) => {
     const text = lit ? String(value).slice(0, count).padStart(count) : ' '.repeat(count);
-    if (text === shown) return;
-    shown = text;
+    if (text + shade === shown) return;
+    shown = text + shade;
     figures.forEach((figure, i) => {
       const on = SEGMENTS[text[i]] ?? '';
       for (const [name, part] of Object.entries(figure)) {
         const bright = on.includes(name);
-        part.color = bright ? color : '#241812';
+        part.color = bright ? shade : '#241812';
         part.emission = bright ? 0.9 : 0;
       }
     });

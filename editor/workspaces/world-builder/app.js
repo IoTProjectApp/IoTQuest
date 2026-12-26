@@ -335,11 +335,13 @@ function setHint(text) {
   $('hint').innerHTML = text;
 }
 
+const SELECT_HINT = 'Click something to change it, or drag its arrows to move it.';
 function stopPlacing() {
   state.placingAssetId = null;
   state.placingPrefabId = null;
   if (viewport.tool === 'place') {
     viewport.setTool('select');
+    setHint(SELECT_HINT);
   }
   renderAssetsGrid();
 }
@@ -374,7 +376,7 @@ function setTransformMode(mode) {
   if (mode === 'select') {
     viewport.setTool('select');
     viewport.setGizmoMode('translate');
-    setHint('Click something to change it, or drag its arrows to move it.');
+    setHint(SELECT_HINT);
   } else {
     viewport.setTool('select');
     viewport.setGizmoMode(mode);

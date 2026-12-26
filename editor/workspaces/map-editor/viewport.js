@@ -21,7 +21,7 @@ import { lockedParts, lockedTarget } from './locked.js';
 const FOV = 0.82;
 // A daytime sky with light cloud: what matters here is seeing shapes and colours clearly.
 const ENV = { light: 80, cloud: 15, rain: 0, wind: 0 };
-const ACCENT = 0x4f9cf9,
+const ACCENT = 0xf28c28,
   HOVER = 0xbfd9ff,
   DANGER = 0xef6b6b;
 

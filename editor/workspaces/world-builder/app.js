@@ -10,12 +10,12 @@ import {
   createTerrain,
 } from '../../../public/world-builder/terrain.js';
 import {
-  ASSET_CATEGORIES,
   ARCH_STYLES,
   MATERIAL_PRESETS,
-  ASSET_LIBRARY,
   getAssetSpec,
 } from '../../../public/world-builder/assets.js';
+import { ACTIVITIES } from '../../../public/world-builder/living.js';
+import { usable } from '../../../public/world-builder/world.js';
 import {
   WorldBuilderSession,
   COMPLEXITY_WARNING_LIMIT,
@@ -24,6 +24,7 @@ import {
 } from './session.js';
 import { GLTFLoader } from '/editor/three/loaders/GLTFLoader.js';
 import { GLTFExporter } from '/editor/three/exporters/GLTFExporter.js';
+import { AssetLibrary, categoryIcon } from './library.js';
 import { WorldBuilderViewport } from './viewport.js';
 
 const shell = window.editorShell;
@@ -85,20 +86,51 @@ const state = {
 // ---- Top Toolbar Chrome ----
 $('home').innerHTML = icon('back');
 $('new-world').innerHTML = icon('plus', 16);
-$('dup-world').innerHTML = icon('copy', 16);
+$('dup-world').innerHTML = icon('layers', 16);
 $('undo').innerHTML = icon('undo', 16);
 $('redo').innerHTML = icon('redo', 16);
 $('save').innerHTML = icon('save', 16) + 'Save';
-$('playtest').innerHTML = icon('play', 16) + 'Play-test';
+$('playtest').innerHTML = icon('world', 16) + 'Open in game';
 $('search-icon').innerHTML = icon('search', 16);
 $('fav-filter').innerHTML = icon('star', 16);
+$('duplicate').innerHTML = icon('copy', 16);
+$('focus-btn').innerHTML = icon('focus', 16);
+$('zoom-in').innerHTML = icon('plus', 16);
+$('zoom-out').innerHTML = icon('minus', 16);
+$('toggle-snap').innerHTML = icon('magnet', 14) + 'Snap';
+$('toggle-grid').innerHTML = icon('grid', 14) + 'Grid';
+$('toggle-axis').innerHTML = icon('move', 14) + 'Axes';
+$('toggle-roofs').innerHTML = icon('home', 14) + 'Hide roofs';
+const named = (group, icons, size) => {
+  for (const button of $(group).children) {
+    const [key] = Object.values(button.dataset);
+    button.innerHTML = icon(icons[key], size) + `<span>${button.textContent.trim()}</span>`;
+  }
+};
+named(
+  'left-tabs',
+  {
+    assets: 'object',
+    terrain: 'terrain',
+    footprint: 'building',
+    roads: 'road',
+    iot: 'code',
+    project: 'folder',
+  },
+  20,
+);
+named(
+  'transform-tools',
+  { select: 'select', translate: 'move', rotate: 'rotate', scale: 'scale' },
+  14,
+);
+named('camera-modes', { orbit: 'camera', 'first-person': 'person' }, 14);
 
 function updatePlayButtonChrome() {
   const inPlay = state.session?.mode === 'play';
   const btn = $('mode-play');
-  btn.innerHTML =
-    (inPlay ? icon('close', 16) : icon('play', 16)) + (inPlay ? 'Exit Play Mode' : 'Play Mode');
-  btn.classList.toggle('primary', inPlay);
+  btn.innerHTML = (inPlay ? icon('close', 16) : icon('play', 16)) + (inPlay ? 'Stop' : 'Run');
+  btn.classList.toggle('on', inPlay);
 }
 
 // ---- Viewport Initialization ----
@@ -109,7 +141,7 @@ const viewport = new WorldBuilderViewport($('canvas'), {
       if (objectId) {
         state.session.select(objectId);
         state.session.removeSelected();
-        toast('Removed object. Undo (⌘Z) restores it.');
+        toast('Removed. Undo (⌘Z) brings it back.');
       }
       return;
     }
@@ -119,7 +151,7 @@ const viewport = new WorldBuilderViewport($('canvas'), {
     if (!state.session) return;
     if (state.placingPrefabId) {
       state.session.placePrefab(state.placingPrefabId, pos);
-      toast('Placed prefab in world.');
+      toast('Prefab placed.');
       if (!keepPlacing) stopPlacing();
       return;
     }
@@ -167,14 +199,16 @@ const viewport = new WorldBuilderViewport($('canvas'), {
       flatten: fp.flatten,
     });
     if (id) {
-      toast('Constructed footprint building.');
+      toast('Building added.');
       setTransformMode('select');
     }
   },
   onRoadPointAdd(points) {
     renderRoadsTab();
     setHint(
-      `Road point ${points.length} placed. Click more points or press "Finish Road" in the left panel.`,
+      points.length < 2
+        ? 'Click where the road goes next.'
+        : `${points.length} points. Click for more, or choose Finish road on the left.`,
     );
   },
   onPlayInteract(objectId) {
@@ -182,12 +216,7 @@ const viewport = new WorldBuilderViewport($('canvas'), {
     const obj = state.session.getObject(objectId);
     if (!obj) return;
     // Toggle interactive doors/gates or trigger pushButtons/switches in Play Mode
-    if (
-      obj.kind === 'modular/door' ||
-      obj.kind === 'modular/gate' ||
-      obj.kind === 'modular/wall-door' ||
-      obj.kind.startsWith('building/')
-    ) {
+    if (usable(obj)?.kind === 'door') {
       const nextOpen = state.session.togglePlayDoor(objectId);
       toast(`${obj.name}: ${nextOpen ? 'Opened' : 'Closed'}`);
     } else if (obj.kind.startsWith('iot/')) {
@@ -213,9 +242,7 @@ const viewport = new WorldBuilderViewport($('canvas'), {
     }
     label.hidden = false;
     label.textContent =
-      state.session?.mode === 'play'
-        ? `${obj.name} (Click to interact)`
-        : `${obj.name} (${obj.id})`;
+      state.session?.mode === 'play' && usable(obj) ? `${obj.name}: click to use` : obj.name;
     const rect = $('canvas').getBoundingClientRect();
     label.style.left = event.clientX - rect.left + 'px';
     label.style.top = event.clientY - rect.top + 'px';
@@ -238,7 +265,7 @@ function applyStroke(x, z, first) {
       depth: t.waterDepth,
       level: state.session.world.terrain.waterLevel ?? 0.2,
     });
-    toast(`Added ${t.waterKind} at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+    toast(`${t.waterKind[0].toUpperCase() + t.waterKind.slice(1)} added.`);
   } else {
     state.session.sculpt({
       x,
@@ -308,11 +335,13 @@ function setHint(text) {
   $('hint').innerHTML = text;
 }
 
+const SELECT_HINT = 'Click something to change it, or drag its arrows to move it.';
 function stopPlacing() {
   state.placingAssetId = null;
   state.placingPrefabId = null;
   if (viewport.tool === 'place') {
     viewport.setTool('select');
+    setHint(SELECT_HINT);
   }
   renderAssetsGrid();
 }
@@ -322,8 +351,9 @@ function startPlacingAsset(assetId) {
   state.placingPrefabId = null;
   viewport.setTool('place');
   const spec = getAssetSpec(assetId);
+  viewport.placingSize = spec?.size || [1, 1, 1];
   setHint(
-    `<b>Placing ${escape(spec?.name || assetId)}:</b> Click in the 3D world to place (Hold Shift to place multiple, Esc to cancel).`,
+    `<b>${escape(spec?.name || state.session?.world.importedAssets?.find((a) => 'imported/' + a.id === assetId)?.name || assetId)}</b> Click in the world to place it. Hold Shift to place several, Esc to stop.`,
   );
   renderAssetsGrid();
 }
@@ -332,10 +362,9 @@ function startPlacingPrefab(prefabId) {
   state.placingPrefabId = prefabId;
   state.placingAssetId = null;
   viewport.setTool('place');
+  viewport.placingSize = [2, 2, 2];
   const prefab = state.session?.prefabs.find((p) => p.id === prefabId);
-  setHint(
-    `<b>Placing Prefab ${escape(prefab?.name || prefabId)}:</b> Click in the 3D world to place.`,
-  );
+  setHint(`<b>${escape(prefab?.name || prefabId)}</b> Click in the world to place it.`);
   renderAssetsGrid();
 }
 
@@ -347,11 +376,17 @@ function setTransformMode(mode) {
   if (mode === 'select') {
     viewport.setTool('select');
     viewport.setGizmoMode('translate');
-    setHint('<b>Select Mode:</b> Click an object to inspect or drag its transform handles.');
+    setHint(SELECT_HINT);
   } else {
     viewport.setTool('select');
     viewport.setGizmoMode(mode);
-    setHint(`<b>${mode.toUpperCase()} Mode:</b> Drag the 3D axis handles on the selected object.`);
+    setHint(
+      {
+        translate: 'Drag the arrows on the selected object to move it.',
+        rotate: 'Drag the ring round the selected object to turn it.',
+        scale: 'Drag the handles on the selected object to resize it.',
+      }[mode],
+    );
   }
 }
 
@@ -369,19 +404,17 @@ function switchLeftTab(tabId) {
     stopPlacing();
     viewport.brushRadius = state.terrain.radius;
     viewport.setTool('terrain');
-    setHint('<b>Terrain Tool:</b> Click and drag across the land to sculpt or paint.');
+    setHint('Drag across the land to shape or paint it.');
     renderTerrainTab();
   } else if (tabId === 'footprint') {
     stopPlacing();
     viewport.setTool('footprint');
-    setHint(
-      '<b>Footprint Tool:</b> Click and drag a rectangle on the ground to generate a custom building.',
-    );
+    setHint('Drag a rectangle on the ground where the building goes.');
     renderFootprintTab();
   } else if (tabId === 'roads') {
     stopPlacing();
     viewport.setTool('road');
-    setHint('<b>Road Builder:</b> Click control points on the terrain to draw a connected road.');
+    setHint('Click along the ground where the road goes.');
     renderRoadsTab();
   } else {
     if (['terrain', 'footprint', 'road'].includes(viewport.tool)) {
@@ -394,111 +427,36 @@ function switchLeftTab(tabId) {
 }
 
 // ---- Left Panel Renderers ----
+function openCategory(category) {
+  state.assetCategory = category;
+  renderAssetsTab();
+}
+const library = new AssetLibrary({
+  grid: $('asset-grid'),
+  trail: $('asset-trail'),
+  onCategory: openCategory,
+  onAsset: startPlacingAsset,
+  onPrefab: startPlacingPrefab,
+  onFavourite(id) {
+    state.session.toggleFavorite(id);
+    renderAssetsGrid();
+  },
+});
 function renderAssetsTab() {
-  const catsEl = $('asset-categories');
-  const allCats = [
-    { id: 'all', name: 'All' },
-    ...ASSET_CATEGORIES,
-    { id: 'prefabs', name: `Prefabs (${state.session?.prefabs.length || 0})` },
-    { id: 'imported', name: `Imported (${state.session?.world.importedAssets?.length || 0})` },
-  ];
-  catsEl.innerHTML = allCats
-    .map(
-      (c) =>
-        `<button data-cat="${c.id}" class="${state.assetCategory === c.id ? 'active' : ''}">${escape(c.name)}</button>`,
-    )
-    .join('');
-
-  for (const btn of catsEl.querySelectorAll('button')) {
-    btn.addEventListener('click', () => {
-      state.assetCategory = btn.dataset.cat;
-      renderAssetsTab();
-    });
-  }
   renderAssetsGrid();
 }
-
 function renderAssetsGrid() {
-  const grid = $('asset-grid');
   if (!state.session) return;
-  const q = state.assetSearch.trim().toLowerCase();
-
-  if (state.assetCategory === 'prefabs') {
-    const prefabs = state.session.prefabs.filter((p) => !q || p.name.toLowerCase().includes(q));
-    if (!prefabs.length) {
-      grid.innerHTML = `<div class="muted" style="grid-column: 1 / -1; padding: 8px;">No saved prefabs yet. Select objects in the scene and click "Save as Prefab" in the right inspector.</div>`;
-      return;
-    }
-    grid.innerHTML = prefabs
-      .map(
-        (p) => `
-        <div class="wb-asset-card ${state.placingPrefabId === p.id ? 'active' : ''}" data-prefab="${escape(p.id)}">
-          <div class="name">${escape(p.name)}</div>
-          <div class="meta">${p.items.length} parts · Reusable Prefab</div>
-        </div>`,
-      )
-      .join('');
-    for (const card of grid.querySelectorAll('[data-prefab]')) {
-      card.addEventListener('click', () => startPlacingPrefab(card.dataset.prefab));
-    }
-    return;
-  }
-
-  if (state.assetCategory === 'imported') {
-    const imported = (state.session.world.importedAssets || []).filter(
-      (a) => !q || a.name.toLowerCase().includes(q),
-    );
-    if (!imported.length) {
-      grid.innerHTML = `<div class="muted" style="grid-column: 1 / -1; padding: 8px;">No imported GLB/GLTF models yet. Open the Project tab to import a 3D model.</div>`;
-      return;
-    }
-    grid.innerHTML = imported
-      .map(
-        (a) => `
-        <div class="wb-asset-card ${state.placingAssetId === 'imported/' + a.id ? 'active' : ''}" data-asset="imported/${escape(a.id)}">
-          <div class="name">${escape(a.name)}</div>
-          <div class="meta">${escape(a.fileName)} · Scale ${a.scale}x</div>
-        </div>`,
-      )
-      .join('');
-    for (const card of grid.querySelectorAll('[data-asset]')) {
-      card.addEventListener('click', () => startPlacingAsset(card.dataset.asset));
-    }
-    return;
-  }
-
-  const favs = new Set(state.session.favorites || []);
-  const items = ASSET_LIBRARY.filter((item) => {
-    if (state.assetCategory !== 'all' && item.category !== state.assetCategory) return false;
-    if (state.favoritesOnly && !favs.has(item.id)) return false;
-    if (q && !`${item.name} ${item.id} ${item.category}`.toLowerCase().includes(q)) return false;
-    return true;
+  library.show({
+    category: state.assetCategory,
+    search: state.assetSearch,
+    favouritesOnly: state.favoritesOnly,
+    favourites: new Set(state.session.favorites || []),
+    prefabs: state.session.prefabs || [],
+    imported: state.session.world.importedAssets || [],
+    placing: state.placingAssetId,
+    placingPrefab: state.placingPrefabId,
   });
-
-  grid.innerHTML = items
-    .map((item) => {
-      const isFav = favs.has(item.id);
-      const isActive = state.placingAssetId === item.id;
-      const dims = item.size ? `${item.size[0]}×${item.size[2]}m` : '';
-      return `
-        <div class="wb-asset-card ${isActive ? 'active' : ''}" data-asset="${escape(item.id)}">
-          <button class="fav-btn ${isFav ? 'active' : ''}" data-fav="${escape(item.id)}" title="Toggle favourite">★</button>
-          <div class="name">${escape(item.name)}</div>
-          <div class="meta">${escape(item.category)} ${dims ? '· ' + dims : ''}</div>
-        </div>`;
-    })
-    .join('');
-
-  for (const favBtn of grid.querySelectorAll('[data-fav]')) {
-    favBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      state.session.toggleFavorite(favBtn.dataset.fav);
-      renderAssetsGrid();
-    });
-  }
-  for (const card of grid.querySelectorAll('[data-asset]')) {
-    card.addEventListener('click', () => startPlacingAsset(card.dataset.asset));
-  }
 }
 
 function renderTerrainTab() {
@@ -509,9 +467,9 @@ function renderTerrainTab() {
 
   el.innerHTML = `
     <div class="wb-card">
-      <h3>1. World Template & Seed Generator</h3>
+      <h3>Starting landscape</h3>
       <div class="wb-row">
-        <label>Template</label>
+        <label>Landscape</label>
         <select class="select" id="ter-template">
           ${TERRAIN_TEMPLATES.map(
             (info) =>
@@ -524,8 +482,8 @@ function renderTerrainTab() {
         <input class="input" id="ter-seed" type="number" value="${t.seed}" style="width: 110px" />
       </div>
       <div class="wb-pill-grid">
-        <button class="button" id="ter-preview-btn">Preview Seed</button>
-        <button class="button primary" id="ter-apply-btn">Apply Terrain</button>
+        <button class="button" id="ter-preview-btn">Preview</button>
+        <button class="button strong" id="ter-apply-btn">Use this</button>
       </div>
       ${
         t.previewSummary
@@ -535,9 +493,9 @@ function renderTerrainTab() {
     </div>
 
     <div class="wb-card">
-      <h3>2. Terrain Brush Mode</h3>
+      <h3>Brush</h3>
       <div class="segmented" id="ter-submodes" style="width:100%">
-        <button data-sub="sculpt" class="${t.subMode === 'sculpt' ? 'active' : ''}" style="flex:1">Sculpt</button>
+        <button data-sub="sculpt" class="${t.subMode === 'sculpt' ? 'active' : ''}" style="flex:1">Shape</button>
         <button data-sub="paint" class="${t.subMode === 'paint' ? 'active' : ''}" style="flex:1">Paint</button>
         <button data-sub="water" class="${t.subMode === 'water' ? 'active' : ''}" style="flex:1">Water</button>
       </div>
@@ -548,7 +506,7 @@ function renderTerrainTab() {
         <div class="wb-pill-grid">
           ${BRUSH_MODES.map(
             (b) =>
-              `<button class="button ${t.brushMode === b.id ? 'primary' : ''}" data-brush="${b.id}">${escape(b.name)}</button>`,
+              `<button class="button ${t.brushMode === b.id ? 'on' : ''}" data-brush="${b.id}">${escape(b.name)}</button>`,
           ).join('')}
         </div>`
           : ''
@@ -561,7 +519,7 @@ function renderTerrainTab() {
           ${Object.entries(SURFACE_PAINTS)
             .map(
               ([id, p]) =>
-                `<button class="button ${t.paintType === id ? 'primary' : ''}" data-paint="${id}">
+                `<button class="button ${t.paintType === id ? 'on' : ''}" data-paint="${id}">
                   <span style="width:10px;height:10px;border-radius:50%;background:${p.color};display:inline-block"></span>
                   ${escape(p.name)}
                 </button>`,
@@ -575,15 +533,15 @@ function renderTerrainTab() {
         t.subMode === 'water'
           ? `
         <div class="wb-row">
-          <label>Water Feature</label>
+          <label>Kind</label>
           <select class="select" id="ter-water-kind">
             <option value="pond" ${t.waterKind === 'pond' ? 'selected' : ''}>Pond</option>
             <option value="lake" ${t.waterKind === 'lake' ? 'selected' : ''}>Lake</option>
-            <option value="river" ${t.waterKind === 'river' ? 'selected' : ''}>River Channel</option>
+            <option value="river" ${t.waterKind === 'river' ? 'selected' : ''}>River</option>
           </select>
         </div>
         <div class="wb-row">
-          <label>Size (W × D m)</label>
+          <label>Width and length (m)</label>
           <div style="display:flex;gap:4px">
             <input class="input" id="ter-water-w" type="number" value="${t.waterWidth}" style="width:65px" />
             <input class="input" id="ter-water-d" type="number" value="${t.waterDepth}" style="width:65px" />
@@ -593,7 +551,7 @@ function renderTerrainTab() {
       }
 
       <div class="wb-row">
-        <label>Brush Size (${t.radius}m)</label>
+        <label>Size (${t.radius} m)</label>
         <input type="range" id="ter-radius" min="2" max="24" step="1" value="${t.radius}" />
       </div>
       <div class="wb-row">
@@ -601,23 +559,23 @@ function renderTerrainTab() {
         <input type="range" id="ter-strength" min="0.1" max="1.5" step="0.05" value="${t.strength}" />
       </div>
       <div class="wb-row">
-        <label>Falloff (${Math.round(t.falloff * 100)}%)</label>
+        <label>Soft edge (${Math.round(t.falloff * 100)}%)</label>
         <input type="range" id="ter-falloff" min="0.1" max="1" step="0.05" value="${t.falloff}" />
       </div>
     </div>
 
     <div class="wb-card">
-      <h3>3. Global Water Level</h3>
+      <h3>Sea level</h3>
       <div class="wb-row">
-        <label>Sea / Water Level (m)</label>
+        <label>Height (m)</label>
         <input class="input" id="ter-water-level" type="number" step="0.1" value="${wTerrain.waterLevel ?? -2}" style="width:90px" />
       </div>
     </div>
 
     <div class="wb-card">
-      <h3>4. Vegetation & Rock Scatter</h3>
+      <h3>Scatter plants and rocks</h3>
       <div class="wb-row">
-        <label>Type</label>
+        <label>What</label>
         <select class="select" id="ter-scatter-kind">
           ${SCATTER_TYPES.map(
             (s) =>
@@ -630,13 +588,13 @@ function renderTerrainTab() {
         <input type="range" id="ter-scatter-density" min="3" max="40" step="1" value="${t.scatterDensity}" />
       </div>
       <div class="wb-row">
-        <label>Scale Range</label>
+        <label>Sizes, from and to</label>
         <div style="display:flex;gap:4px">
           <input class="input" id="ter-scatter-min" type="number" step="0.1" value="${t.scatterMinScale}" style="width:65px" />
           <input class="input" id="ter-scatter-max" type="number" step="0.1" value="${t.scatterMaxScale}" style="width:65px" />
         </div>
       </div>
-      <button class="button primary" id="ter-scatter-btn">Scatter Across Terrain</button>
+      <button class="button strong" id="ter-scatter-btn">Scatter</button>
     </div>
   `;
 
@@ -651,13 +609,13 @@ function renderTerrainTab() {
     const tplName = TERRAIN_TEMPLATES.find((item) => item.id === t.template)?.name || t.template;
     const minH = Math.min(...preview.heights).toFixed(1);
     const maxH = Math.max(...preview.heights).toFixed(1);
-    t.previewSummary = `Preview (${tplName}, seed ${t.seed}): elevation ${minH}m to ${maxH}m, water at ${preview.waterLevel}m.`;
+    t.previewSummary = `${tplName}: land from ${minH} m to ${maxH} m, water at ${preview.waterLevel} m.`;
     renderTerrainTab();
   });
   $('ter-apply-btn').addEventListener('click', () => {
     const tplName = TERRAIN_TEMPLATES.find((item) => item.id === t.template)?.name || t.template;
     state.session.applyTerrainTemplate(t.template, t.seed);
-    toast(`Generated ${tplName} terrain (seed ${t.seed}).`);
+    toast(`${tplName} landscape made.`);
   });
 
   for (const btn of el.querySelectorAll('#ter-submodes button')) {
@@ -690,7 +648,7 @@ function renderTerrainTab() {
   $('ter-radius').addEventListener('input', (e) => {
     t.radius = Number(e.target.value) || 6;
     viewport.brushRadius = t.radius;
-    relabel(e.target, `Brush Size (${t.radius}m)`);
+    relabel(e.target, `Size (${t.radius} m)`);
   });
   $('ter-strength').addEventListener('input', (e) => {
     t.strength = Number(e.target.value) || 0.45;
@@ -698,7 +656,7 @@ function renderTerrainTab() {
   });
   $('ter-falloff').addEventListener('input', (e) => {
     t.falloff = Number(e.target.value) || 0.5;
-    relabel(e.target, `Falloff (${Math.round(t.falloff * 100)}%)`);
+    relabel(e.target, `Soft edge (${Math.round(t.falloff * 100)}%)`);
   });
   $('ter-water-level').addEventListener('change', (e) => {
     state.session.setWaterLevel(Number(e.target.value));
@@ -724,7 +682,7 @@ function renderTerrainTab() {
       maxScale: t.scatterMaxScale,
       seed: t.seed + state.session.world.objects.length,
     });
-    toast(`Scattered ${ids.length} items across the terrain.`);
+    toast(`${ids.length} scattered.`);
   });
 }
 
@@ -733,9 +691,9 @@ function renderFootprintTab() {
   const fp = state.footprint;
   el.innerHTML = `
     <div class="wb-card">
-      <h3>Draw or Generate Building Footprint</h3>
+      <h3>Building to order</h3>
       <p class="muted" style="font-size:12px">
-        Drag a rectangle directly on the 3D ground, or enter exact dimensions below to construct a multi-storey building with floors, walls, doors, windows, and roof.
+        Drag a rectangle on the ground, or give its size here. It comes with floors, walls, doors, windows and a roof.
       </p>
       <div class="wb-row">
         <label>Width (${state.session?.world.units || 'm'})</label>
@@ -750,11 +708,11 @@ function renderFootprintTab() {
         <input class="input" id="fp-stories" type="number" min="1" max="6" value="${fp.stories}" style="width:90px" />
       </div>
       <div class="wb-row">
-        <label>Floor Height (m)</label>
+        <label>Storey height (m)</label>
         <input class="input" id="fp-story-h" type="number" step="0.2" min="2.2" max="5" value="${fp.storyHeight}" style="width:90px" />
       </div>
       <div class="wb-row">
-        <label>Architectural Style</label>
+        <label>Style</label>
         <select class="select" id="fp-style">
           ${Object.entries(ARCH_STYLES)
             .map(
@@ -765,18 +723,18 @@ function renderFootprintTab() {
         </select>
       </div>
       <div class="wb-row">
-        <label>Roof Style</label>
+        <label>Roof</label>
         <select class="select" id="fp-roof">
-          <option value="pitched" ${fp.roofStyle === 'pitched' ? 'selected' : ''}>Pitched Roof</option>
-          <option value="flat" ${fp.roofStyle === 'flat' ? 'selected' : ''}>Flat Roof</option>
-          <option value="none" ${fp.roofStyle === 'none' ? 'selected' : ''}>Open / No Roof</option>
+          <option value="pitched" ${fp.roofStyle === 'pitched' ? 'selected' : ''}>Pitched</option>
+          <option value="flat" ${fp.roofStyle === 'flat' ? 'selected' : ''}>Flat</option>
+          <option value="none" ${fp.roofStyle === 'none' ? 'selected' : ''}>None</option>
         </select>
       </div>
       <label class="wb-check">
         <input type="checkbox" id="fp-flatten" ${fp.flatten ? 'checked' : ''} />
-        <span>Flatten terrain under footprint</span>
+        <span>Level the ground under it</span>
       </label>
-      <button class="button primary" id="fp-create-btn">Construct Building at Centre</button>
+      <button class="button strong" id="fp-create-btn">Build at the centre</button>
     </div>
   `;
 
@@ -804,7 +762,7 @@ function renderFootprintTab() {
       roofStyle: fp.roofStyle,
       flatten: fp.flatten,
     });
-    toast('Constructed custom footprint building.');
+    toast('Building added at the centre.');
   });
 }
 
@@ -817,17 +775,17 @@ function renderRoadsTab() {
 
   el.innerHTML = `
     <div class="wb-card">
-      <h3>Draw Road / Path Network</h3>
+      <h3>New road</h3>
       <p class="muted" style="font-size:12px">
-        Click control points in the 3D viewport to lay out roads, footpaths, driveways, or bridges. Endpoints within 3m automatically snap to form intersections.
+        Click along the ground. An end within 3 m of another road joins it.
       </p>
       <div class="wb-row">
         <label>Type</label>
         <select class="select" id="rd-kind">
-          <option value="road" ${rd.kind === 'road' ? 'selected' : ''}>Two-Lane Road</option>
-          <option value="footpath" ${rd.kind === 'footpath' ? 'selected' : ''}>Pedestrian Footpath</option>
+          <option value="road" ${rd.kind === 'road' ? 'selected' : ''}>Road, two lanes</option>
+          <option value="footpath" ${rd.kind === 'footpath' ? 'selected' : ''}>Footpath</option>
           <option value="driveway" ${rd.kind === 'driveway' ? 'selected' : ''}>Driveway</option>
-          <option value="bridge" ${rd.kind === 'bridge' ? 'selected' : ''}>Bridge Deck</option>
+          <option value="bridge" ${rd.kind === 'bridge' ? 'selected' : ''}>Bridge</option>
         </select>
       </div>
       <div class="wb-row">
@@ -835,23 +793,23 @@ function renderRoadsTab() {
         <input class="input" id="rd-width" type="number" min="1.5" max="18" step="0.5" value="${rd.width}" style="width:90px" />
       </div>
       <div class="wb-row">
-        <label>Curvature</label>
+        <label>Bend</label>
         <input class="input" id="rd-curve" type="number" min="-1.5" max="1.5" step="0.1" value="${rd.curvature}" style="width:90px" />
       </div>
       <label class="wb-check">
         <input type="checkbox" id="rd-crossing" ${rd.crossing ? 'checked' : ''} />
-        <span>Include zebra pedestrian crossing</span>
+        <span>With a zebra crossing</span>
       </label>
       <div class="wb-pill-grid">
-        <button class="button primary" id="rd-finish-btn" ${draftPts.length < 2 ? 'disabled' : ''}>
-          Finish Road (${draftPts.length} pts)
+        <button class="button strong" id="rd-finish-btn" ${draftPts.length < 2 ? 'disabled' : ''}>
+          Finish road
         </button>
-        <button class="button" id="rd-quick-btn">Add Straight Road</button>
+        <button class="button" id="rd-quick-btn">Add a straight one</button>
       </div>
     </div>
 
     <div class="wb-card">
-      <h3>Existing Roads (${roads.length})</h3>
+      <h3>Roads in this world</h3>
       ${
         roads.length
           ? roads
@@ -863,7 +821,7 @@ function renderRoadsTab() {
           </div>`,
               )
               .join('')
-          : `<div class="muted">No roads placed yet.</div>`
+          : `<div class="muted">None yet.</div>`
       }
     </div>
   `;
@@ -889,7 +847,7 @@ function renderRoadsTab() {
     viewport.roadDraftPoints = [];
     viewport.updateRoadPreview();
     renderRoadsTab();
-    toast('Created connected road segment.');
+    toast('Road added.');
   });
   $('rd-quick-btn').addEventListener('click', () => {
     state.session.addRoad({
@@ -904,7 +862,7 @@ function renderRoadsTab() {
       ],
     });
     renderRoadsTab();
-    toast('Added road segment.');
+    toast('Road added.');
   });
 
   for (const btn of el.querySelectorAll('[data-del-road]')) {
@@ -924,7 +882,7 @@ function renderIoTTab() {
 
   el.innerHTML = `
     <div class="wb-card">
-      <h3>Controller & Programming Workflow</h3>
+      <h3>Controller</h3>
       <div class="wb-row">
         <label>Board</label>
         <select class="select" id="iot-board">
@@ -939,11 +897,11 @@ function renderIoTTab() {
           <button data-lang="python" class="${lang === 'python' ? 'active' : ''}">MicroPython</button>
         </div>
       </div>
-      <button class="button" id="iot-gen-code">Generate Starter Code from Placed Devices</button>
+      <button class="button" id="iot-gen-code">Write a starter program</button>
     </div>
 
     <div class="wb-card">
-      <h3>Connected World Devices (${devices.length})</h3>
+      <h3>Devices</h3>
       ${
         devices.length
           ? devices
@@ -955,14 +913,14 @@ function renderIoTTab() {
           </div>`,
               )
               .join('')
-          : `<div class="muted" style="font-size:11px">No IoT devices placed yet. Open the Assets tab → IoT Devices to place sensors & actuators.</div>`
+          : `<div class="muted" style="font-size:11px">No devices yet. Place some from Assets, IoT devices.</div>`
       }
     </div>
 
     <div class="wb-card">
-      <h3>Mission Program (${lang === 'cpp' ? 'sketch.ino' : 'main.py'})</h3>
+      <h3>Program, ${lang === 'cpp' ? 'sketch.ino' : 'main.py'}</h3>
       <textarea class="wb-code-editor" id="iot-code-textarea" spellcheck="false">${escape(iot.code[lang] || '')}</textarea>
-      <button class="button primary" id="iot-run-play">Run Code in Play Mode</button>
+      <button class="button strong" id="iot-run-play">Run it here</button>
     </div>
   `;
 
@@ -980,7 +938,7 @@ function renderIoTTab() {
     const generated = state.session.generateStarterCode(lang);
     state.session.setCode(generated, lang);
     renderIoTTab();
-    toast('Generated working starter program for placed devices.');
+    toast('Starter program written for the devices in this world.');
   });
   $('iot-code-textarea').addEventListener('input', (e) => {
     state.session.setCode(e.target.value, lang, { quiet: true });
@@ -1001,13 +959,13 @@ function renderProjectTab() {
 
   el.innerHTML = `
     <div class="wb-card">
-      <h3>World Project Settings</h3>
+      <h3>This world</h3>
       <div class="wb-row">
-        <label>World Name</label>
+        <label>Name</label>
         <input class="input" id="proj-name" type="text" value="${escape(w.name)}" />
       </div>
       <div class="wb-row">
-        <label>Measurement Units</label>
+        <label>Units</label>
         <select class="select" id="proj-units">
           <option value="m" ${w.units === 'm' ? 'selected' : ''}>Metres (m)</option>
           <option value="cm" ${w.units === 'cm' ? 'selected' : ''}>Centimetres (cm)</option>
@@ -1015,48 +973,48 @@ function renderProjectTab() {
         </select>
       </div>
       <div class="wb-row">
-        <label>Graphics Quality</label>
+        <label>Graphics</label>
         <select class="select" id="proj-quality">
-          <option value="high" ${state.session.graphicsQuality === 'high' ? 'selected' : ''}>High (Shadows + Full DPR)</option>
+          <option value="high" ${state.session.graphicsQuality === 'high' ? 'selected' : ''}>High</option>
           <option value="medium" ${state.session.graphicsQuality === 'medium' ? 'selected' : ''}>Medium</option>
-          <option value="low" ${state.session.graphicsQuality === 'low' ? 'selected' : ''}>Low (Classroom Laptops)</option>
+          <option value="low" ${state.session.graphicsQuality === 'low' ? 'selected' : ''}>Low, for classroom laptops</option>
         </select>
       </div>
       <div class="wb-row">
-        <label>Spawn (${w.spawn.map((v) => v.toFixed(1)).join(', ')})</label>
-        <button class="button" id="proj-spawn-tool">Pick Spawn in 3D</button>
+        <label>Where players start</label>
+        <button class="button" id="proj-spawn-tool">Choose in the world</button>
       </div>
       <div class="wb-pill-grid">
-        <button class="button" id="proj-dup-btn">Duplicate World</button>
-        <button class="button danger" id="proj-del-btn" ${state.session.worlds.length <= 1 ? 'disabled' : ''}>Delete World</button>
+        <button class="button" id="proj-dup-btn">Duplicate</button>
+        <button class="button danger" id="proj-del-btn" ${state.session.worlds.length <= 1 ? 'disabled' : ''}>Delete</button>
       </div>
     </div>
 
     <div class="wb-card">
-      <h3>Import GLB / GLTF 3D Model</h3>
+      <h3>Your own 3D models</h3>
       <p class="muted" style="font-size:11px">
-        Saving writes each model to public/models/worlds/ (kept out of the public repository, like the people's models); the world keeps only where it is. Exported projects carry their models inside them, so they open on any machine.
+        Saving writes each model to public/models/worlds/ (kept out of the public repository); the world keeps only where it is. Exported projects carry their models inside them, so they open on any machine.
       </p>
       <div class="wb-row">
-        <label>Default Scale</label>
+        <label>Scale</label>
         <input class="input" id="glb-scale" type="number" step="0.1" value="1" style="width:80px" />
       </div>
       <div class="wb-row">
-        <label>Orientation Y (°)</label>
+        <label>Turn (°)</label>
         <input class="input" id="glb-rot-y" type="number" step="15" value="0" style="width:80px" />
       </div>
-      <button class="button" id="glb-import-btn">Choose .glb / .gltf File…</button>
+      <button class="button" id="glb-import-btn">Choose a .glb or .gltf file</button>
     </div>
 
     <div class="wb-card">
-      <h3>Versioned Project Export & Import</h3>
+      <h3>Move a world to another computer</h3>
       <div class="wb-pill-grid">
-        <button class="button primary" id="proj-export-btn">Export .iotworld.json</button>
-        <button class="button" id="proj-import-btn">Import Project JSON</button>
+        <button class="button strong" id="proj-export-btn">Export</button>
+        <button class="button" id="proj-import-btn">Import</button>
       </div>
       ${
         state.recoveredAutosave
-          ? `<button class="button" id="proj-recover-btn" style="margin-top:6px">Recover Autosave (${escape(state.recoveredAutosave.savedAt)})</button>`
+          ? `<button class="button" id="proj-recover-btn" style="margin-top:6px">Bring back the autosave of ${escape(new Date(state.recoveredAutosave.savedAt).toLocaleString())}</button>`
           : ''
       }
     </div>
@@ -1065,15 +1023,15 @@ function renderProjectTab() {
       warnings.length
         ? `
       <div class="wb-card" style="border-color: var(--warn)">
-        <h3 style="color: var(--warn)">Missing Asset Warnings (${warnings.length})</h3>
+        <h3 style="color: var(--warn)">Missing assets</h3>
         ${warnings
           .map(
             (warn) => `
           <div style="font-size:11px;margin-bottom:6px">
             <div>${escape(warn.message)}</div>
             <div class="wb-pill-grid" style="margin-top:4px">
-              <button class="button" data-recover-replace="${escape(warn.objectId)}">Replace Placeholder</button>
-              <button class="button danger" data-recover-remove="${escape(warn.objectId)}">Remove Object</button>
+              <button class="button" data-recover-replace="${escape(warn.objectId)}">Put a box there</button>
+              <button class="button danger" data-recover-remove="${escape(warn.objectId)}">Remove</button>
             </div>
           </div>`,
           )
@@ -1097,9 +1055,7 @@ function renderProjectTab() {
   });
   $('proj-spawn-tool').addEventListener('click', () => {
     viewport.setTool('spawn');
-    setHint(
-      '<b>Player Spawn Tool:</b> Click anywhere on the terrain to set the player spawn point.',
-    );
+    setHint('Click where players should start.');
   });
   $('proj-dup-btn').addEventListener('click', () => {
     const copy = state.session.duplicateWorld();
@@ -1164,12 +1120,12 @@ function renderInspector() {
     el.innerHTML = `
       <section>
         <h2>${escape(state.session.world.name)}</h2>
-        <p class="muted">World Environment & Atmosphere</p>
+        <p class="muted">Nothing selected: the weather and time of the whole world.</p>
       </section>
       <section class="wb-card" style="margin:12px">
-        <h3>Weather & Time of Day</h3>
+        <h3>Weather and time</h3>
         <div class="wb-row">
-          <label>Time of Day (${Number(env.timeOfDay).toFixed(1)}h)</label>
+          <label>Time (${Number(env.timeOfDay).toFixed(1)}h)</label>
           <input type="range" id="env-tod" min="0" max="24" step="0.5" value="${env.timeOfDay}" />
         </div>
         <div class="wb-row">
@@ -1181,7 +1137,7 @@ function renderInspector() {
           <input type="range" id="env-temp" min="-5" max="45" step="1" value="${env.temperature}" />
         </div>
         <div class="wb-row">
-          <label>Soil Moisture (${env.soilMoisture}%)</label>
+          <label>Soil moisture (${env.soilMoisture}%)</label>
           <input type="range" id="env-soil" min="0" max="100" step="1" value="${env.soilMoisture}" />
         </div>
         <div class="wb-row">
@@ -1198,16 +1154,16 @@ function renderInspector() {
         </div>
       </section>
       <section>
-        <h3>Keyboard Shortcuts</h3>
+        <h3>Keys</h3>
         <dl class="shortcuts">
-          <dt><kbd>V</kbd></dt><dd>Select tool</dd>
-          <dt><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></dt><dd>Move, Rotate, Scale</dd>
-          <dt><kbd>F</kbd></dt><dd>Focus camera on selection</dd>
-          <dt><kbd>WASD</kbd></dt><dd>Move camera</dd>
-          <dt><kbd>⌘D</kbd></dt><dd>Duplicate selected</dd>
-          <dt><kbd>⌘G</kbd></dt><dd>Group selected</dd>
-          <dt><kbd>⌫</kbd></dt><dd>Delete selected</dd>
-          <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>Undo / Redo</dd>
+          <dt><kbd>V</kbd></dt><dd>Select</dd>
+          <dt><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></dt><dd>Move, turn, resize</dd>
+          <dt><kbd>F</kbd></dt><dd>Go to the selection</dd>
+          <dt><kbd>WASD</kbd></dt><dd>Move the camera</dd>
+          <dt><kbd>⌘D</kbd></dt><dd>Duplicate</dd>
+          <dt><kbd>⌘G</kbd></dt><dd>Group</dd>
+          <dt><kbd>⌫</kbd></dt><dd>Delete</dd>
+          <dt><kbd>⌘Z</kbd> / <kbd>⇧⌘Z</kbd></dt><dd>Undo, redo</dd>
         </dl>
       </section>
     `;
@@ -1246,17 +1202,28 @@ function renderInspector() {
     obj.kind.startsWith('building/') ||
     obj.kind.startsWith('modular/') ||
     obj.kind === 'building/footprint';
-  const hasDoor =
-    obj.kind === 'modular/door' ||
-    obj.kind === 'modular/gate' ||
-    obj.kind === 'modular/wall-door' ||
-    obj.kind.startsWith('building/');
+  const hasDoor = usable(obj)?.kind === 'door';
   const isIoT = obj.kind.startsWith('iot/') && !obj.kind.startsWith('iot/board-');
+  const kindOf =
+    { 'infra/vehicle-car': 'vehicle/', 'infra/pedestrian': 'person/' }[obj.kind] || obj.kind;
+  const group = kindOf.split('/')[0];
+  const isPerson = group === 'person',
+    isAnimal = group === 'animal',
+    isVehicle = group === 'vehicle';
+  const colourable =
+    !isBuilding &&
+    (isVehicle ||
+      ['furniture', 'home', 'town', 'garden', 'water', 'nature'].includes(group) ||
+      obj.kind === 'infra/pedestrian') &&
+    !['waterfall', 'stream', 'koi-pond', 'marble-fountain', 'vineyard', 'kitchen-garden'].includes(
+      obj.kind.split('/')[1],
+    );
+  const activity = obj.props?.activity || (obj.kind === 'infra/pedestrian' ? 'walk' : 'stand');
 
   el.innerHTML = `
     <section>
       <div class="wb-row">
-        <h2>${selectedIds.length > 1 ? `${selectedIds.length} Objects Selected` : escape(obj.name)}</h2>
+        <h2>${selectedIds.length > 1 ? `${selectedIds.length} objects selected` : escape(obj.name)}</h2>
         <span class="id">${escape(obj.id)}</span>
       </div>
       <div class="wb-row" style="margin-top:8px">
@@ -1281,8 +1248,8 @@ function renderInspector() {
     </section>
 
     <section>
-      <h3>Transform & Exact Dimensions (${uLabel})</h3>
-      <label class="muted" style="font-size:11px">Position (X, Y, Z)</label>
+      <h3>Place and size</h3>
+      <label class="muted" style="font-size:11px">Position (${uLabel})</label>
       <div class="grid3">
         <div class="axis x"><b>X</b><input class="input" id="ins-px" type="number" step="0.25" value="${obj.pos[0]}" /></div>
         <div class="axis y"><b>Y</b><input class="input" id="ins-py" type="number" step="0.25" value="${obj.pos[1]}" /></div>
@@ -1290,11 +1257,11 @@ function renderInspector() {
       </div>
 
       <div class="wb-row" style="margin-top:8px">
-        <label>Rotation Y (°)</label>
+        <label>Turn (°)</label>
         <input class="input" id="ins-turn" type="number" step="15" value="${Math.round((obj.turn || 0) * DEGREES)}" style="width:90px" />
       </div>
 
-      <label class="muted" style="font-size:11px;margin-top:8px;display:block">Dimensions (W × H × D in ${uLabel})</label>
+      <label class="muted" style="font-size:11px;margin-top:8px;display:block">Width, height, depth (${uLabel})</label>
       <div class="grid3">
         <div class="axis size"><b>W</b><input class="input" id="ins-dw" type="number" step="0.25" min="0.1" value="${dims[0]}" /></div>
         <div class="axis size"><b>H</b><input class="input" id="ins-dh" type="number" step="0.25" min="0.1" value="${dims[1]}" /></div>
@@ -1306,7 +1273,7 @@ function renderInspector() {
       isBuilding
         ? `
       <section>
-        <h3>Architecture, Storeys & Materials</h3>
+        <h3>Building</h3>
         <div class="wb-row">
           <label>Style</label>
           <select class="select" id="ins-style">
@@ -1321,7 +1288,7 @@ function renderInspector() {
         <div class="wb-row" style="margin-top:6px">
           <label>Material</label>
           <select class="select" id="ins-material">
-            <option value="">Style Default</option>
+            <option value="">Of the style</option>
             ${Object.entries(MATERIAL_PRESETS)
               .map(
                 ([id, m]) =>
@@ -1331,7 +1298,7 @@ function renderInspector() {
           </select>
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>Wall / Part Colour</label>
+          <label>Colour</label>
           <input type="color" id="ins-color" value="${escape(obj.props?.color || '#e8dfd1')}" />
         </div>
         <div class="wb-row" style="margin-top:6px">
@@ -1339,11 +1306,11 @@ function renderInspector() {
           <input class="input" id="ins-stories" type="number" min="1" max="8" value="${obj.props?.stories || 1}" style="width:80px" />
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>Floor Height (m)</label>
+          <label>Storey height (m)</label>
           <input class="input" id="ins-story-h" type="number" step="0.2" min="2.2" max="5" value="${obj.props?.storyHeight || 2.8}" style="width:80px" />
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>Roof Style</label>
+          <label>Roof</label>
           <select class="select" id="ins-roof">
             <option value="pitched" ${obj.props?.roofStyle === 'pitched' ? 'selected' : ''}>Pitched</option>
             <option value="flat" ${obj.props?.roofStyle === 'flat' ? 'selected' : ''}>Flat</option>
@@ -1355,28 +1322,125 @@ function renderInspector() {
     }
 
     ${
+      group === 'home'
+        ? `
+      <section>
+        <h3>Home</h3>
+        <label class="wb-check">
+          <input type="checkbox" id="ins-garden" ${obj.props?.garden ? 'checked' : ''} />
+          <span>With its garden and driveway</span>
+        </label>
+      </section>`
+        : ''
+    }
+
+    ${
+      isPerson
+        ? `
+      <section>
+        <h3>What they do</h3>
+        <div class="wb-row">
+          <label>Doing</label>
+          <select class="select" id="ins-activity">
+            ${Object.entries(ACTIVITIES)
+              .map(
+                ([id, a]) =>
+                  `<option value="${id}" ${activity === id ? 'selected' : ''}>${escape(a.name)}</option>`,
+              )
+              .join('')}
+          </select>
+        </div>
+        ${
+          activity === 'walk'
+            ? `<div class="wb-row">
+          <label>Speed (${Number(obj.props?.speed || 1.3).toFixed(1)} m/s)</label>
+          <input type="range" id="ins-speed" min="0.6" max="3.4" step="0.1" value="${obj.props?.speed || 1.3}" />
+        </div>
+        <p class="wb-note">Follows the nearest road or path once the world runs.</p>`
+            : ''
+        }
+      </section>`
+        : ''
+    }
+
+    ${
+      isAnimal
+        ? `
+      <section>
+        <h3>Where it goes</h3>
+        <div class="wb-row">
+          <label>Within (${obj.props?.range || 6} m)</label>
+          <input type="range" id="ins-range" min="2" max="20" step="1" value="${obj.props?.range || 6}" />
+        </div>
+        <p class="wb-note">Walks and grazes inside this distance once the world runs.</p>
+      </section>`
+        : ''
+    }
+
+    ${
+      isVehicle
+        ? `
+      <section>
+        <h3>Driving</h3>
+        ${
+          obj.kind === 'infra/vehicle-car'
+            ? ''
+            : `<label class="wb-check">
+          <input type="checkbox" id="ins-drives" ${obj.props?.drives ? 'checked' : ''} />
+          <span>Drives along the nearest road</span>
+        </label>`
+        }
+        ${
+          obj.props?.drives || obj.kind === 'infra/vehicle-car'
+            ? `<div class="wb-row">
+          <label>Speed (${Math.round((obj.props?.speed || 6) * 3.6)} km/h)</label>
+          <input type="range" id="ins-speed" min="2" max="14" step="0.5" value="${obj.props?.speed || 6}" />
+        </div>`
+            : ''
+        }
+      </section>`
+        : ''
+    }
+
+    ${
+      colourable
+        ? `
+      <section>
+        <h3>Colour</h3>
+        <div class="wb-row">
+          <label>Main colour</label>
+          <span class="wb-colour">
+            <input type="color" id="ins-color" value="${escape(/^#[0-9a-f]{6}$/i.test(obj.props?.color || '') ? obj.props.color : '#c8c4ba')}" />
+            ${obj.props?.color && !isVehicle ? '<button class="button" id="ins-own-colour">Its own</button>' : ''}
+          </span>
+        </div>
+      </section>`
+        : ''
+    }
+
+    ${
       hasDoor
         ? `
       <section>
-        <h3>Door / Gate State & Interaction</h3>
+        <h3>Door</h3>
         <div class="wb-row">
-          <label>State</label>
-          <button class="button ${obj.props?.doorOpen ? 'primary' : ''}" id="ins-door-open">
-            ${obj.props?.doorOpen ? 'Open (Click to Close)' : 'Closed (Click to Open)'}
+          <label>Now</label>
+          <button class="button ${obj.props?.doorOpen ? 'on' : ''}" id="ins-door-open">
+            ${obj.props?.doorOpen ? 'Open' : 'Closed'}
           </button>
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>Hinge Side</label>
+          <label>Hinge</label>
           <select class="select" id="ins-hinge">
-            <option value="left" ${(obj.props?.hinge || 'left') === 'left' ? 'selected' : ''}>Left Hinge</option>
-            <option value="right" ${obj.props?.hinge === 'right' ? 'selected' : ''}>Right Hinge</option>
+            <option value="left" ${(obj.props?.hinge || 'left') === 'left' ? 'selected' : ''}>Left</option>
+            <option value="right" ${obj.props?.hinge === 'right' ? 'selected' : ''}>Right</option>
           </select>
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>Behaviour</label>
+          <label>Opened by</label>
           <select class="select" id="ins-behavior">
-            <option value="manual" ${(obj.props?.behavior || 'manual') === 'manual' ? 'selected' : ''}>Manual Click</option>
-            <option value="servo" ${obj.props?.behavior === 'servo' ? 'selected' : ''}>Connected to Servo / Gate Output</option>
+            <option value="manual" ${(obj.props?.behavior || 'manual') === 'manual' ? 'selected' : ''}>A click</option>
+            <option value="servo" ${obj.props?.behavior === 'servo' ? 'selected' : ''}>A servo or gate output</option>
           </select>
         </div>
       </section>`
@@ -1387,32 +1451,32 @@ function renderInspector() {
       isIoT
         ? `
       <section>
-        <h3>IoT Device Connection</h3>
+        <h3>Wiring</h3>
         <div class="wb-row">
           <label>Controller</label>
           <span class="wb-sim-badge">${escape(state.session.world.iot.board)}</span>
         </div>
         <div class="wb-row" style="margin-top:6px">
-          <label>GPIO Pin</label>
+          <label>Pin</label>
           <input class="input" id="ins-pin" type="number" value="${obj.props?.pin ?? 26}" style="width:85px" />
         </div>
         <label class="wb-check" style="margin-top:6px">
           <input type="checkbox" id="ins-power" ${obj.props?.power !== false ? 'checked' : ''} />
-          <span>3V3 / 5V Power Connected</span>
+          <span>Power connected</span>
         </label>
         <label class="wb-check" style="margin-top:4px">
           <input type="checkbox" id="ins-ground" ${obj.props?.ground !== false ? 'checked' : ''} />
-          <span>GND Connected</span>
+          <span>Ground connected</span>
         </label>
       </section>`
         : ''
     }
 
     <section>
-      <h3>Object & Prefab Actions</h3>
+      <h3>Actions</h3>
       <div class="wb-pill-grid">
-        <button class="button" id="ins-prefab">Save as Prefab</button>
-        <button class="button" id="ins-flatten">Flatten Ground</button>
+        <button class="button" id="ins-prefab">Save as prefab</button>
+        <button class="button" id="ins-flatten">Level the ground</button>
         <button class="button" id="ins-dup">Duplicate</button>
         <button class="button danger" id="ins-del">Delete</button>
       </div>
@@ -1516,6 +1580,35 @@ function renderInspector() {
     );
   });
 
+  const change = (props, what) => state.session.updateObject(obj.id, { props }, what);
+  $('ins-garden')?.addEventListener('change', (e) =>
+    change({ garden: e.target.checked }, 'Change garden'),
+  );
+  $('ins-activity')?.addEventListener('change', (e) =>
+    change({ activity: e.target.value }, 'Change what they do'),
+  );
+  $('ins-drives')?.addEventListener('change', (e) =>
+    change({ drives: e.target.checked }, 'Change driving'),
+  );
+  $('ins-speed')?.addEventListener('change', (e) =>
+    change({ speed: Number(e.target.value) }, 'Change speed'),
+  );
+  $('ins-speed')?.addEventListener('input', (e) =>
+    relabel(
+      e.target,
+      isVehicle
+        ? `Speed (${Math.round(e.target.value * 3.6)} km/h)`
+        : `Speed (${Number(e.target.value).toFixed(1)} m/s)`,
+    ),
+  );
+  $('ins-range')?.addEventListener('change', (e) =>
+    change({ range: Number(e.target.value) }, 'Change how far it goes'),
+  );
+  $('ins-range')?.addEventListener('input', (e) =>
+    relabel(e.target, `Within (${e.target.value} m)`),
+  );
+  $('ins-own-colour')?.addEventListener('click', () => change({ color: '' }, 'Change colour'));
+
   $('ins-door-open')?.addEventListener('click', () => {
     state.session.updateObject(
       obj.id,
@@ -1554,7 +1647,7 @@ function renderInspector() {
 
   $('ins-prefab').addEventListener('click', () => {
     const prefab = state.session.saveSelectedAsPrefab(`${obj.name} Prefab`);
-    if (prefab) toast(`Saved "${prefab.name}" to Reusable Prefabs.`);
+    if (prefab) toast(`Saved "${prefab.name}" to My prefabs.`);
   });
   $('ins-flatten').addEventListener('click', () => {
     state.session.flattenArea({
@@ -1563,13 +1656,14 @@ function renderInspector() {
       width: (baseSize[0] || 8) + 2,
       depth: (baseSize[2] || 8) + 2,
     });
-    toast('Flattened terrain under object.');
+    toast('Ground levelled.');
   });
   $('ins-dup').addEventListener('click', () => state.session.duplicateSelected());
   $('ins-del').addEventListener('click', () => state.session.removeSelected());
 }
 
 // ---- Bottom Panel: Scene Hierarchy, Layers & Status Bar ----
+const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 function renderHierarchyAndLayers() {
   if (!state.session) return;
   const w = state.session.world;
@@ -1581,17 +1675,20 @@ function renderHierarchyAndLayers() {
   );
 
   if (!filtered.length) {
-    listEl.innerHTML = `<div class="muted" style="padding:8px">No objects in scene${q ? ' matching filter' : ''}.</div>`;
+    listEl.innerHTML = `<p class="wb-empty">${q ? 'Nothing here by that name.' : 'Nothing placed yet.'}</p>`;
   } else {
     listEl.innerHTML = filtered
       .map((o) => {
         const isSel = state.session.selectedIds.has(o.id);
+        const what = getAssetSpec(o.kind);
         return `
-          <div class="wb-tree-row ${isSel ? 'selected' : ''}" data-row-id="${escape(o.id)}">
-            <span class="name">${escape(o.name)} ${o.groupId ? '🔗' : ''}</span>
-            <span class="kind">${escape(o.id)}</span>
-            <button class="mini-btn" data-toggle-hide="${escape(o.id)}" title="${o.hidden ? 'Show' : 'Hide'}">${o.hidden ? '👁‍🗨' : '👁'}</button>
-            <button class="mini-btn" data-toggle-lock="${escape(o.id)}" title="${o.locked ? 'Unlock' : 'Lock'}">${o.locked ? '🔒' : '🔓'}</button>
+          <div class="wb-tree-row ${isSel ? 'selected' : ''} ${o.hidden ? 'hidden-row' : ''}" data-row-id="${escape(o.id)}" title="${escape(o.id)}">
+            ${categoryIcon(what?.category, 14)}
+            <span class="name">${escape(o.name)}</span>
+            ${o.groupId ? `<span class="linked" title="Part of a group">${icon('link', 13)}</span>` : ''}
+            <span class="kind">${what && what.name !== o.name ? escape(what.name) : ''}</span>
+            <button class="mini-btn ${o.hidden ? 'set' : ''}" data-toggle-hide="${escape(o.id)}" title="${o.hidden ? 'Show' : 'Hide'}">${icon(o.hidden ? 'eyeOff' : 'eye', 14)}</button>
+            <button class="mini-btn ${o.locked ? 'set' : ''}" data-toggle-lock="${escape(o.id)}" title="${o.locked ? 'Unlock' : 'Lock'}">${icon(o.locked ? 'lock' : 'unlock', 14)}</button>
           </div>`;
       })
       .join('');
@@ -1629,8 +1726,8 @@ function renderHierarchyAndLayers() {
       (l) => `
       <div class="wb-layer-item">
         <span>${escape(l.name)}</span>
-        <button class="mini-btn" data-layer-vis="${escape(l.id)}" title="Toggle layer visibility">
-          ${l.visible ? 'Visible' : 'Hidden'}
+        <button class="mini-btn ${l.visible ? '' : 'set'}" data-layer-vis="${escape(l.id)}" title="${l.visible ? 'Hide' : 'Show'} this layer">
+          ${icon(l.visible ? 'eye' : 'eyeOff', 14)}
         </button>
       </div>`,
     )
@@ -1648,12 +1745,12 @@ function renderHierarchyAndLayers() {
   const roadCount = w.roads.length;
   const iotCount = state.session.iotDevices().length;
   $('status-counts').textContent =
-    `${objCount} objects · ${roadCount} roads · ${iotCount} IoT devices`;
+    `${count(objCount, 'object')}, ${count(roadCount, 'road')}, ${count(iotCount, 'device')}`;
 
   const warnEl = $('complexity-warn');
   if (objCount > COMPLEXITY_WARNING_LIMIT) {
     warnEl.hidden = false;
-    warnEl.textContent = `⚠ High scene complexity (${objCount}/${COMPLEXITY_WARNING_LIMIT}). Consider lowering graphics quality or grouping static assets.`;
+    warnEl.textContent = `${objCount} objects: more than ${COMPLEXITY_WARNING_LIMIT} may be slow on classroom laptops.`;
   } else {
     warnEl.hidden = true;
   }
@@ -1667,13 +1764,11 @@ function togglePlayMode(forcePlay) {
     stopPlacing();
     state.session.enterPlayMode();
     $('play-hud').hidden = false;
-    setHint(
-      '<b>Play Mode Active:</b> Adjust simulated environment sliders, click doors/buttons in 3D, or switch to First-Person camera (WASD) to explore.',
-    );
+    setHint('Running. Change the weather, click doors and buttons, or choose Walk to look round.');
   } else {
     state.session.stopPlayMode();
     $('play-hud').hidden = true;
-    setHint('<b>Edit Mode:</b> Returned to saved world state.');
+    setHint('Stopped. Everything is back where it was.');
   }
   updatePlayButtonChrome();
   viewport.refresh();
@@ -1702,7 +1797,7 @@ function renderPlayHud() {
       <label style="font-size:11px">Temperature (${env.temperature}°C)
         <input type="range" id="play-temp" min="0" max="45" value="${env.temperature}" style="width:100%" />
       </label>
-      <label style="font-size:11px">Soil Moisture (${env.soilMoisture}%)
+      <label style="font-size:11px">Soil moisture (${env.soilMoisture}%)
         <input type="range" id="play-soil" min="0" max="100" value="${env.soilMoisture}" style="width:100%" />
       </label>
       <label style="font-size:11px">Distance (${env.distance}cm)
@@ -1710,22 +1805,22 @@ function renderPlayHud() {
       </label>
     </div>
     <div class="wb-pill-grid">
-      <button class="button ${env.motion ? 'primary' : ''}" id="play-motion">
-        Motion Sensor: ${env.motion ? 'DETECTED (1)' : 'Clear (0)'}
+      <button class="button ${env.motion ? 'on' : ''}" id="play-motion">
+        ${env.motion ? 'Someone moving' : 'No one moving'}
       </button>
-      <button class="button ${env.pressed ? 'primary' : ''}" id="play-button">
-        Button Input: ${env.pressed ? 'PRESSED (1)' : 'Released (0)'}
+      <button class="button ${env.pressed ? 'on' : ''}" id="play-button">
+        ${env.pressed ? 'Button held' : 'Button released'}
       </button>
     </div>
 
   `;
   const readouts = `
     <div class="wb-row">
-      <span class="wb-sim-badge">Simulated Environment</span>
-      <span class="muted" style="font-size:11px">t = ${state.session.simTime.toFixed(1)}s</span>
+      <span>Time running</span>
+      <span class="wb-value">${state.session.simTime.toFixed(1)} s</span>
     </div>
     <div>
-      <strong style="font-size:11px;color:var(--muted)">SIMULATED SENSOR READINGS</strong>
+      <h3>Sensors</h3>
       <div class="wb-readings-grid" style="margin-top:4px">
         ${
           readings.length
@@ -1733,18 +1828,18 @@ function renderPlayHud() {
                 .map(
                   (r) => `
             <div class="wb-reading-item">
-              <strong>${escape(r.name)} (GPIO ${r.pin})</strong>
-              <span>Simulated ${escape(r.signal)}: <b>${r.reading}</b></span>
+              <strong>${escape(r.name)}</strong>
+              <span>Pin ${r.pin}</span> <b class="wb-value">${r.reading}</b>
             </div>`,
                 )
                 .join('')
-            : `<div class="muted" style="font-size:11px;grid-column:1/-1">No sensors placed.</div>`
+            : `<div class="muted" style="font-size:11px;grid-column:1/-1">No sensors in this world.</div>`
         }
       </div>
     </div>
 
     <div>
-      <strong style="font-size:11px;color:var(--muted)">ACTUATOR OUTPUTS</strong>
+      <h3>Outputs</h3>
       <div class="wb-readings-grid" style="margin-top:4px">
         ${
           outputs.length
@@ -1752,13 +1847,13 @@ function renderPlayHud() {
                 .map((d) => {
                   const val = state.session.simOutputs[d.pin] || 0;
                   return `
-              <div class="wb-reading-item" style="border-color:${val > 0 ? 'var(--ok)' : 'var(--line)'}">
-                <strong>${escape(d.name)} (GPIO ${d.pin})</strong>
-                <span>State: <b style="color:${val > 0 ? 'var(--ok)' : 'var(--muted)'}">${val > 0 ? 'ON / ACTIVE (' + val + ')' : 'OFF (0)'}</b></span>
+              <div class="wb-reading-item ${val > 0 ? 'live' : ''}">
+                <strong>${escape(d.name)}</strong>
+                <span>Pin ${d.pin}</span> <b class="wb-value">${val > 0 ? (val > 1 ? 'On ' + val : 'On') : 'Off'}</b>
               </div>`;
                 })
                 .join('')
-            : `<div class="muted" style="font-size:11px;grid-column:1/-1">No actuators placed.</div>`
+            : `<div class="muted" style="font-size:11px;grid-column:1/-1">No outputs in this world.</div>`
         }
       </div>
     </div>
@@ -1894,7 +1989,7 @@ async function exportProjectFile() {
   a.download = `${state.session.world.id || 'world'}.iotworld.json`;
   a.click();
   URL.revokeObjectURL(url);
-  toast('Exported versioned .iotworld.json project.');
+  toast('World exported.');
 }
 
 // ---- Event Listeners ----
@@ -1996,7 +2091,7 @@ $('sim-pause').addEventListener('click', () => {
 $('sim-reset').addEventListener('click', () => {
   state.session.resetPlayMode();
   renderPlayHud();
-  toast('Simulation reset to initial state.');
+  toast('Started again.');
 });
 $('sim-stop').addEventListener('click', () => togglePlayMode(false));
 
@@ -2006,17 +2101,17 @@ $('hierarchy-search').addEventListener('input', (e) => {
 });
 $('group-btn').addEventListener('click', () => {
   const gid = state.session.groupSelected();
-  if (gid) toast('Grouped selected objects.');
-  else toast('Select 2 or more objects (Shift+Click) to group them.', true);
+  if (gid) toast('Grouped.');
+  else toast('Select two or more objects first, with Shift held down.', true);
 });
 $('ungroup-btn').addEventListener('click', () => {
-  if (state.session.ungroupSelected()) toast('Ungrouped selection.');
+  if (state.session.ungroupSelected()) toast('Ungrouped.');
 });
 $('unhide-all-btn').addEventListener('click', () => {
   state.session.commit('Unhide all objects', (w) => {
     for (const o of w.objects) o.hidden = false;
   });
-  toast('All hidden objects restored.');
+  toast('Everything is shown.');
 });
 
 // GLB/GLTF File Input Handler
@@ -2072,7 +2167,7 @@ $('project-file-input').addEventListener('change', (e) => {
   e.target.value = '';
 });
 
-// Keyboard Shortcuts
+// Keys
 const isTyping = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;

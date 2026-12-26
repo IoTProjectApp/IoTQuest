@@ -151,8 +151,6 @@
 .comp-card h3 {
   margin: 0;
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -161,7 +159,7 @@
   height: 210px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #14181f;
+  background: var(--bg);
 }
 
 .comp-code-pre {
@@ -169,7 +167,7 @@
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #101318;
+  background: var(--bg);
   font: 12px/1.5 var(--mono);
   color: var(--text);
   overflow-x: auto;

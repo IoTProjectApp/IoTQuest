@@ -19,7 +19,7 @@ import { technicianLook } from './people/character-outfits.js';
 import { TechnicianBody } from './world/technician-body.js';
 import { GLTFLoader } from './vendor/three-addons/GLTFLoader.js';
 import { terrainMesh } from './world-builder/terrain-mesh.js';
-import { terrainHeightAt } from './world-builder/terrain.js';
+import { standingHeight } from './world-builder/roads.js';
 import { esc } from './game/html.js';
 import { worldById, WORLD_ID } from './game/custom-worlds.js';
 import {
@@ -32,10 +32,14 @@ import {
   starterCode,
   sunlightAt,
   walkStep,
+  startFacing,
   startPosition,
   nearestUsable,
+  nearestLamps,
+  blockedAt,
   motionSeen,
 } from './world-builder/world.js';
+import { WorldLife } from './world-builder/living.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -117,20 +121,23 @@ function play() {
   let running = false,
     manualMotion = false,
     scene = null,
-    sceneKey = '';
+    // What is drawn: the scene with the technician's simple figure. The same list until it changes,
+    // as the renderer sorts it anew each time.
+    drawn = [];
+  const life = new WorldLife();
 
   function rebuild() {
-    const key = JSON.stringify([sim.simOutputs, [...opened], sim.simAgents.map((a) => a.pos)]);
-    if (scene && key === sceneKey) return;
-    sceneKey = key;
-    scene = prepareWorldScene(
-      buildWorldScene(world, {
-        playing: true,
-        outputs: sim.simOutputs,
-        agents: sim.simAgents,
-        opened,
-      }),
-    );
+    const now = buildWorldScene(world, {
+      playing: true,
+      outputs: sim.simOutputs,
+      environment: sim.simEnvironment,
+      opened,
+      last: scene,
+    });
+    if (now === scene) return;
+    scene = prepareWorldScene(now);
+    drawn = [...scene.objects, ...standIn];
+    life.keep(scene);
     syncImported();
   }
 
@@ -148,7 +155,7 @@ function play() {
     models = new Map(),
     importedGroup = renderer ? new THREE.Group() : null;
   if (importedGroup) {
-    const ground = terrainMesh(world.terrain, { detailed: renderer.detailed });
+    const ground = terrainMesh(world.terrain, renderer.detailed ? renderer.light : null);
     ground.visible = world.layers?.find((l) => l.id === 'terrain')?.visible !== false;
     renderer.world.add(importedGroup, ground);
   }
@@ -199,8 +206,6 @@ function play() {
     body = new TechnicianBody(),
     still = matchMedia('(prefers-reduced-motion: reduce)');
   const look = { yaw: Math.PI, pitch: 0.42, distance: 7 };
-  rebuild();
-  player.pos = startPosition(world, scene.colliders);
   const keys = new Set();
   const set = settingsFor('player'),
     wears = technicianLook(game.appearance),
@@ -222,6 +227,10 @@ function play() {
       rotation: [0, 0, 0],
     },
   ];
+  rebuild();
+  player.pos = startPosition(world, scene.colliders);
+  player.heading = player.going = startFacing(world, player.pos);
+  look.yaw = player.heading + Math.PI;
   function technician(t) {
     const [x, floor, z] = player.pos,
       y = body.y ?? floor,
@@ -256,6 +265,7 @@ function play() {
     };
   }
 
+  const ground = (x, z) => standingHeight(world, x, z);
   let last = performance.now();
   function frame(time) {
     requestAnimationFrame(frame);
@@ -312,15 +322,29 @@ function play() {
       wet: Math.min(1, (environment.rain || 0) / 100),
       haze: fog * 0.85,
       fogOffset: Math.max(0, (1 - fog) * 45),
-      lights: scene.lamps.slice(0, renderer.maxLamps || 8),
+      lights: nearestLamps(scene, player.pos, renderer.maxLamps || 8),
       cloud: fog,
       wind: Number(environment.wind) || 0,
       rain: Math.max(0, Math.min(100, Number(environment.rain) || 0)),
       clock: time / 1000,
-      objects: [...scene.objects, ...standIn],
-      characters: [person],
+      world: scene,
+      objects: drawn,
+      characters: [
+        person,
+        ...life.update(scene, {
+          agents: sim.simAgents,
+          playing: true,
+          clock: time / 1000,
+          dt,
+          still: still.matches,
+          floor: ground,
+          blocked: (x, z) =>
+            blockedAt(scene.colliders, x, z) ||
+            Math.hypot(x - player.pos[0], z - player.pos[2]) < 0.9,
+        }),
+      ],
       step: still.matches ? undefined : dt,
-      ground: (x, z) => terrainHeightAt(world.terrain, x, z),
+      ground,
     });
   }
 

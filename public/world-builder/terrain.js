@@ -1,15 +1,23 @@
 // Terrain creation, seeded generation, height sculpting, surface painting, water bodies, and
 // scatter generation for the World Builder workspace. Free of the DOM so it runs under Node.
 
+import { rough } from '../world/realm/sculpt.js';
+import { buildWaters, cutBeds, insideShore, shoreGround } from './waters.js';
+
 export const TERRAIN_SIZE = 32; // 32x32 grid cells (33x33 vertices)
 export const TERRAIN_EXTENT = 128; // 128m x 128m world (-64m to +64m)
 export const CELL_SIZE = TERRAIN_EXTENT / TERRAIN_SIZE; // 4m per cell
 
+// Wet earth and gravel, round every pond and along every river.
+const SHORE = [0.56, 0.5, 0.4];
+// How far out from the world's edge each ring of the open country round it is, in metres.
+const OUTWARD = [3, 8, 16, 28, 44, 66, 96, 136, 190, 260, 350, 470];
+
 export const SURFACE_PAINTS = {
   grass: { id: 'grass', name: 'Grass', color: '#8ead72', roughness: 0.92 },
-  soil: { id: 'soil', name: 'Soil', color: '#9c7e5e', roughness: 0.95 },
+  soil: { id: 'soil', name: 'Soil', color: '#86694a', roughness: 0.95 },
   sand: { id: 'sand', name: 'Sand', color: '#d7c496', roughness: 0.88 },
-  rock: { id: 'rock', name: 'Rock', color: '#8d9491', roughness: 0.85 },
+  rock: { id: 'rock', name: 'Rock', color: '#948e81', roughness: 0.85 },
   snow: { id: 'snow', name: 'Snow', color: '#e6ecea', roughness: 0.75 },
   paved: { id: 'paved', name: 'Paved', color: '#9fa39d', roughness: 0.8 },
 };
@@ -134,7 +142,7 @@ export function createTerrain(template = 'flat', seed = 42) {
         if (dist < 0.25) h = Math.max(1.2, h * 0.5 + 1);
         p = h < waterLevel + 0.6 ? 'sand' : h > 5.5 ? 'rock' : 'grass';
       } else if (template === 'mountains') {
-        waterLevel = -0.3;
+        waterLevel = -1;
         const valley = Math.min(1, Math.abs(wx) / 28);
         h = Math.pow(valley, 1.4) * (10 + n * 6) + Math.max(0, (dist - 0.5) * 8);
         if (Math.abs(wx) < 12 && Math.abs(wz) < 12) h = 0;
@@ -197,7 +205,15 @@ const catmullRom = (p0, p1, p2, p3, t) =>
   p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
 // The ground's height at world (x, z): a smooth surface through each cell's height (taken at its
 // centre). Objects stand on it and the terrain is drawn from it, so they always agree.
+// Its waters have cut their beds into it.
 export function terrainHeightAt(terrain, x, z) {
+  const y = landHeightAt(terrain, x, z);
+  if (!terrain?.waters?.length) return y;
+  const cut = cutBeds(terrain.waters, x, z, y, (a, b) => landHeightAt(terrain, a, b));
+  return cut === y ? y : Math.round(cut * 1000) / 1000;
+}
+// The height of the land as it was made, before any water.
+export function landHeightAt(terrain, x, z) {
   if (!terrain?.heights) return 0;
   const size = terrain.size || TERRAIN_SIZE;
   const extent = terrain.extent || TERRAIN_EXTENT;
@@ -249,7 +265,7 @@ export function sculptTerrain(
   const extent = terrain.extent || TERRAIN_EXTENT;
   const cell = extent / size;
   const before = [...terrain.heights];
-  const centerHeight = targetHeight ?? terrainHeightAt(terrain, x, z);
+  const centerHeight = targetHeight ?? landHeightAt(terrain, x, z);
   let changed = false;
 
   for (let gz = 0; gz < size; gz++) {
@@ -315,7 +331,7 @@ export function flattenFootprint(
   const size = terrain.size || TERRAIN_SIZE;
   const extent = terrain.extent || TERRAIN_EXTENT;
   const cell = extent / size;
-  const target = height ?? terrainHeightAt(terrain, x, z);
+  const target = height ?? landHeightAt(terrain, x, z);
   let changed = false;
   for (let gz = 0; gz < size; gz++) {
     for (let gx = 0; gx < size; gx++) {
@@ -393,6 +409,7 @@ export function generateScatterItems(
     if (Math.abs(px) > extent || Math.abs(pz) > extent) continue;
     const py = terrainHeightAt(terrain, px, pz);
     if (py < (terrain.waterLevel ?? -2) + 0.05) continue;
+    if ((terrain.waters || []).some((w) => (insideShore(w, px, pz) ?? -9) > -0.4)) continue;
     const tooClose = [...existing, ...items].some(
       (other) => Math.hypot((other.pos?.[0] ?? 0) - px, (other.pos?.[2] ?? 0) - pz) < minSpacing,
     );
@@ -411,64 +428,34 @@ export function generateScatterItems(
 
 // Builds the 3D meshes representing the terrain cells, water plane, and custom water bodies.
 export function buildTerrainMeshes(model, terrain) {
-  const size = terrain.size || TERRAIN_SIZE;
   const extent = terrain.extent || TERRAIN_EXTENT;
-  const cell = extent / size;
-  const baseFloor = -3;
-
-  // Base foundation beneath the terrain grid
-  model.mesh('box', [0, baseFloor - 0.5, 0], [extent + 4, 1, extent + 4], '#5b6659', {
-    terrainBase: true,
-    rounded: false,
-  });
 
   // The ground itself is one smooth mesh (terrainSurface), drawn by the viewport.
 
   // Global water level (if above -1.5m, e.g. island or coastal scenes)
   if (typeof terrain.waterLevel === 'number' && terrain.waterLevel > -1.5) {
-    model.mesh('box', [0, terrain.waterLevel - 0.15, 0], [extent + 2, 0.3, extent + 2], '#4f8699', {
-      opacity: 0.78,
+    // As far as the country round the world goes (terrainSurface).
+    const across = extent + 2 * OUTWARD.at(-1);
+    model.mesh('box', [0, terrain.waterLevel - 0.15, 0], [across, 0.3, across], '#4f8699', {
+      surface: 'water',
+      terrainFeature: 'lake',
+      opacity: 0.86,
       roughness: 0.18,
       terrainWater: true,
       rounded: false,
     });
   }
 
-  // Placed water bodies (lakes, ponds, rivers, coastlines)
-  for (const w of terrain.waters || []) {
-    const wy = (w.level ?? 0.15) + terrainHeightAt(terrain, w.x || 0, w.z || 0);
-    const shape = w.kind === 'pond' || w.kind === 'lake' ? 'cylinder' : 'box';
-    const turn = w.turn || 0;
-    // Bank / shoreline rim
-    model.mesh(
-      shape,
-      [w.x || 0, wy - 0.06, w.z || 0],
-      [(w.width || 12) + 1.4, 0.14, (w.depth || 12) + 1.4],
-      '#b8a886',
-      {
-        rotation: [0, turn, 0],
-        roughness: 0.9,
-        waterId: w.id,
-        rounded: false,
-      },
-    );
-    // Water surface
-    model.mesh(shape, [w.x || 0, wy, w.z || 0], [w.width || 12, 0.12, w.depth || 12], '#4d879c', {
-      rotation: [0, turn, 0],
-      opacity: 0.82,
-      roughness: 0.15,
-      waterId: w.id,
-      rounded: false,
-    });
-  }
+  buildWaters(model, terrain.waters, (x, z) => landHeightAt(terrain, x, z));
 }
 
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 // The ground as one smooth mesh for drawing: `detail` vertices per cell, heights from
 // terrainHeightAt, normals from its slope, and each surface's colour blended into its neighbours.
-// A skirt round the edge reaches down to `floor`, so the land never looks hollow from the side.
+// Beyond the edge it goes on as open country, too far to walk to.
 // Arrays as three.js takes them: positions, normals and colours per vertex, triangle indices.
-export function terrainSurface(terrain, { detail = 4, floor = -3 } = {}) {
+export function terrainSurface(terrain, { detail = 4 } = {}) {
   const size = terrain.size || TERRAIN_SIZE;
   const extent = terrain.extent || TERRAIN_EXTENT;
   const cell = extent / size;
@@ -479,7 +466,17 @@ export function terrainSurface(terrain, { detail = 4, floor = -3 } = {}) {
     Object.entries(SURFACE_PAINTS).map(([k, v]) => [k, rgb(v.color)]),
   );
   // A surface's colour at a point: its cell's, blended with the next cells' over the cell's width.
-  const colourAt = (x, z) => {
+  // Natural ground meets along wandering edges, paving along straight ones.
+  const colourAt = (x, z, straight = false) => {
+    if (!straight) {
+      const gx = Math.floor(x / cell + size / 2),
+        gz = Math.floor(z / cell + size / 2);
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          if (terrain.paints[(gz + b) * size + gx + a] === 'paved') return colourAt(x, z, true);
+      x += (rough(x * 0.16, 2, z * 0.16) - 0.5) * cell * 1.5;
+      z += (rough(x * 0.16 + 31, 8, z * 0.16) - 0.5) * cell * 1.5;
+    }
     const fx = Math.max(0, Math.min(size - 1, x / cell + size / 2 - 0.5)),
       fz = Math.max(0, Math.min(size - 1, z / cell + size / 2 - 0.5));
     const x0 = Math.floor(fx),
@@ -497,7 +494,8 @@ export function terrainSurface(terrain, { detail = 4, floor = -3 } = {}) {
       [x1, z1, tx * tz],
     ])
       for (let k = 0; k < 3; k++) out[k] += c(gx, gz)[k] * w;
-    return out;
+    const shore = terrain.waters?.length ? shoreGround(terrain.waters, x, z) : 0;
+    return shore ? out.map((v, k) => v + (SHORE[k] - v) * shore) : out;
   };
   const heights = new Float32Array(n * n);
   for (let j = 0; j < n; j++)
@@ -528,37 +526,76 @@ export function terrainSurface(terrain, { detail = 4, floor = -3 } = {}) {
         d = c + 1;
       indices.push(a, c, b, b, c, d);
     }
-  // The skirt: each edge's top row joined to a copy at the floor, facing out.
-  const base = rgb('#5b6659');
+  // Beyond the world's edge the land runs on: from the height and colour it has there into rolling
+  // country, or down under the sea where the edge is under water.
   const edges = [
-    [(t) => t, () => 0, [0, 0, -1]],
-    [() => n - 1, (t) => t, [1, 0, 0]],
-    [(t) => n - 1 - t, () => n - 1, [0, 0, 1]],
-    [() => 0, (t) => n - 1 - t, [-1, 0, 0]],
-  ];
-  for (const [col, row, normal] of edges) {
-    const first = positions.length / 3;
-    for (let t = 0; t < n; t++) {
-      const i = col(t),
-        j = row(t),
-        x = i * step - half,
-        z = j * step - half;
-      positions.push(x, heights[j * n + i], z, x, floor, z);
-      normals.push(...normal, ...normal);
-      colors.push(...base, ...base);
+      [(t) => t, () => 0],
+      [() => n - 1, (t) => t],
+      [(t) => n - 1 - t, () => n - 1],
+      [() => 0, (t) => n - 1 - t],
+    ],
+    rim = edges.flatMap(([col, row]) =>
+      Array.from({ length: n - 1 }, (_, k) => row(k) * n + col(k)),
+    ),
+    sea = terrain.waterLevel ?? -2,
+    level = rim.reduce((sum, at) => sum + heights[at], 0) / rim.length,
+    drowned = level < sea,
+    meadow = [0, 1, 2].map(
+      (k) => rim.reduce((sum, at) => sum + colors[at * 3 + k], 0) / rim.length,
+    ),
+    ease = (v) => v * v * (3 - 2 * v),
+    beyond = (x, z, out) =>
+      drowned
+        ? sea - 1.2 - out * 0.03
+        : level +
+          (rough(x * 0.012 + 7, 1, z * 0.012) - 0.45) * 26 * ease(Math.min(1, out / 150)) +
+          (rough(x * 0.005, 3, z * 0.005 + 4) - 0.3) * 62 * ease(clamp((out - 90) / 260, 0, 1));
+  let inner = rim;
+  for (const out of OUTWARD) {
+    const first = positions.length / 3,
+      near = ease(Math.min(1, out / 26));
+    for (const at of rim) {
+      const x0 = positions[at * 3],
+        z0 = positions[at * 3 + 2],
+        // Straight out from the sides, turning round the corners as it goes.
+        round = Math.min(1, out / 120),
+        far = Math.hypot(x0, z0),
+        square = 1 + out / half,
+        x = x0 * (square * (1 - round) + ((half + out) / far) * round),
+        z = z0 * (square * (1 - round) + ((half + out) / far) * round),
+        y = heights[at] * (1 - near) + beyond(x, z, out) * near,
+        field = 0.86 + 0.28 * rough(x * 0.02, 5, z * 0.02);
+      positions.push(x, y, z);
+      normals.push(0, 1, 0);
+      for (let k = 0; k < 3; k++)
+        colors.push(colors[at * 3 + k] * (1 - near) + meadow[k] * field * near);
     }
-    for (let t = 0; t < n - 1; t++) {
-      const top = first + t * 2,
-        bottom = top + 1,
-        nextTop = top + 2,
-        nextBottom = top + 3;
-      indices.push(top, nextTop, bottom, nextTop, nextBottom, bottom);
+    const count = rim.length;
+    for (let k = 0; k < count; k++) {
+      const a = inner === rim ? rim[k] : inner + k,
+        b = inner === rim ? rim[(k + 1) % count] : inner + ((k + 1) % count),
+        c = first + k,
+        d = first + ((k + 1) % count);
+      indices.push(a, b, c, b, d, c);
     }
+    inner = first;
+  }
+  // Their normals, from the slope of the land they stand on.
+  for (let at = n * n; at < positions.length / 3; at++) {
+    const x = positions[at * 3],
+      z = positions[at * 3 + 2],
+      out = Math.max(Math.abs(x), Math.abs(z)) - half,
+      dx = (beyond(x + 2, z, out) - beyond(x - 2, z, out)) / 4,
+      dz = (beyond(x, z + 2, out) - beyond(x, z - 2, out)) / 4,
+      len = Math.hypot(dx, 1, dz);
+    normals[at * 3] = -dx / len;
+    normals[at * 3 + 1] = 1 / len;
+    normals[at * 3 + 2] = -dz / len;
   }
   return {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
     colors: new Float32Array(colors),
-    indices: n * n + 8 * n > 65535 ? new Uint32Array(indices) : new Uint16Array(indices),
+    indices: positions.length / 3 > 65535 ? new Uint32Array(indices) : new Uint16Array(indices),
   };
 }

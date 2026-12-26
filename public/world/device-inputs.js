@@ -855,6 +855,101 @@ function batteryPack(kit) {
   });
 }
 
+// ---- Offered only by the World Builder -------------------------------------------------------------
+// A smoke detector as on a ceiling: vents all round, a test button and a light that warns.
+function smokeDetector(kit) {
+  kit.can(0, 0, 0.018, 0.15, 0.036, '#dcdbd4', 'z', PLASTIC);
+  kit.can(0, 0, 0.05, 0.132, 0.03, '#4a5256', 'z', RUBBER);
+  for (let i = 0; i < 16; i++) {
+    const a = (i * TAU) / 16;
+    kit.box(Math.sin(a) * 0.13, Math.cos(a) * 0.13, 0.05, 0.016, 0.012, 0.03, WHITE, {
+      rounded: false,
+      rotation: [0, 0, -a],
+    });
+  }
+  kit.can(0, 0, 0.072, 0.14, 0.018, WHITE, 'z', PLASTIC);
+  kit.can(0, 0, 0.084, 0.1, 0.012, '#f3f2ec', 'z', PLASTIC);
+  kit.can(0, -0.035, 0.092, 0.03, 0.01, '#c9ced1', 'z', PLASTIC);
+  const lamp = kit.ball(0, 0.045, 0.092, 0.014, '#6b2a24', { emission: 0 });
+  kit.record.face = lamp;
+  kit.each(({ env, live, t, reduced }) => {
+    const smoky = number(env.dust) > 40;
+    glow(
+      lamp,
+      !live ? 0 : smoky ? (reduced || Math.sin(t * 9) > 0 ? 1 : 0.15) : 0.25,
+      smoky ? '#ff3b28' : '#5fd38a',
+      '#6b2a24',
+    );
+  });
+}
+// The gas sensor of the workshop kits: a steel gauze cap on a blue board, warm while it measures.
+function gasSensor(kit) {
+  board(kit, 0.24, 0.32);
+  kit.can(0, 0.04, 0.045, 0.085, 0.035, '#b9793f', 'z', PLASTIC);
+  kit.can(0, 0.04, 0.085, 0.078, 0.05, SILVER, 'z', STEEL);
+  const gauze = kit.can(0, 0.04, 0.112, 0.062, 0.008, '#7d878c', 'z', STEEL);
+  for (const k of [-2, -1, 0, 1, 2]) {
+    const long = 2 * 0.06 * Math.sqrt(1 - (k * 0.36) ** 2);
+    kit.box(k * 0.022, 0.04, 0.118, 0.004, long, 0.003, '#dfe3e4', { rounded: false });
+    kit.box(0, 0.04 + k * 0.022, 0.118, long, 0.004, 0.003, '#dfe3e4', { rounded: false });
+  }
+  kit.box(0.075, -0.095, 0.04, 0.045, 0.045, 0.03, '#2f6fbf', PLASTIC);
+  kit.can(0.075, -0.095, 0.058, 0.012, 0.008, GOLD, 'z', STEEL);
+  light(kit, -0.08, -0.1, 0.034, 0.009);
+  kit.each(({ env, live }) => {
+    const level = clamp(number(env.dust) / 100);
+    glow(gauze, live ? 0.15 + level * 0.75 : 0, level > 0.4 ? '#ff7a3a' : '#c98a5a', '#7d878c');
+  });
+}
+// A door keypad: four rows of four keys under a strip that turns green once the code is right.
+function keypad(kit) {
+  housing(kit, 0.28, 0.38, 0.05, '#3a4044');
+  const strip = kit.box(0, 0.152, 0.064, 0.22, 0.03, 0.006, GRAPHITE, { rounded: false });
+  for (let row = 0; row < 4; row++)
+    for (let col = 0; col < 4; col++) {
+      const letter = col === 3,
+        sign = row === 3 && col !== 1 && !letter,
+        x = kit.hand * (col - 1.5) * 0.062,
+        y = 0.098 - row * 0.068;
+      kit.box(x, y, 0.068, 0.05, 0.052, 0.018, letter || sign ? '#c0392b' : '#e9e8e2', PLASTIC);
+      if (!letter && !sign)
+        digits(kit, { x, y, z: 0.079, count: 1, height: 0.03, color: '#20262a' })(
+          row === 3 ? 0 : row * 3 + col + 1,
+        );
+      else
+        kit.box(x, y, 0.079, 0.022, 0.006, 0.003, '#f4f2ea', { rounded: false, surface: 'plain' });
+    }
+  kit.record.face = strip;
+  kit.each(({ env, live }) =>
+    glow(strip, live ? (env.pressed ? 1 : 0.35) : 0, env.pressed ? '#5fd38a' : '#e8604c', GRAPHITE),
+  );
+}
+// A card reader, its rings lighting up as a card is held to it.
+function cardReader(kit) {
+  housing(kit, 0.24, 0.34, 0.05, '#262b2e');
+  const rings = [0.03, 0.055, 0.08].map((r) => kit.ring(0, 0.045, 0.064, r, GRAPHITE, PLASTIC));
+  const lamp = kit.box(0, -0.115, 0.063, 0.15, 0.018, 0.006, GRAPHITE, { rounded: false });
+  kit.record.face = lamp;
+  const card = kit.box(0.02, 0.03, 0.17, 0.2, 0.125, 0.006, '#f2f1ea', { opacity: 0 }),
+    stripe = kit.box(0.02, 0.066, 0.174, 0.2, 0.028, 0.002, '#ff8a2a', {
+      opacity: 0,
+      rounded: false,
+    });
+  kit.each(({ env, live, t, reduced }) => {
+    const read = !!env.docked;
+    card.opacity = stripe.opacity = read ? 1 : 0;
+    rings.forEach((ring, i) =>
+      glow(
+        ring,
+        !live ? 0 : read ? 0.9 : reduced ? 0.3 : 0.2 + 0.35 * Math.max(0, Math.sin(t * 2.4 - i)),
+        read ? '#5fd38a' : '#69c7ff',
+        GRAPHITE,
+      ),
+    );
+    glow(lamp, live ? 0.8 : 0, read ? '#5fd38a' : '#69c7ff', GRAPHITE);
+  });
+}
+
 const wall = (build) => ({ wants: 'wall', build }),
   post = (build) => ({ wants: 'post', build }),
   mast = (build) => ({ wants: 'mast', build }),
@@ -911,4 +1006,8 @@ export const INPUTS = {
   load: wall(
     meter({ value: (env) => number(env.load), count: 4, wide: 0.36, extra: currentClamp }),
   ),
+  smoke: wall(smokeDetector),
+  gas: wall(gasSensor),
+  keypad: wall(keypad),
+  rfid: wall(cardReader),
 };

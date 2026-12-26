@@ -31,7 +31,7 @@ export class WallTool {
       viewport.renderer.scene.add(m);
       return m;
     };
-    this.ends = [knob(0x4f9cf9), knob(0x4f9cf9)];
+    this.ends = [knob(0xf28c28), knob(0xf28c28)];
     // Before the gizmo and the camera: a press that starts a wall or grabs an end is ours.
     const c = viewport.canvas;
     c.addEventListener('pointerdown', (e) => this.down(e), { capture: true });

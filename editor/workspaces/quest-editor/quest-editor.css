@@ -39,8 +39,6 @@ body > .toast {
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
 }
 .list .empty {
   margin: 4px 8px;
@@ -188,8 +186,6 @@ body > .toast {
 .device .kind {
   font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--faint);
 }
 .device.output .kind {

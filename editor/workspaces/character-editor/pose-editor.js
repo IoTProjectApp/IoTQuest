@@ -189,7 +189,7 @@ export class PoseEditor {
       bone.getWorldPosition(at);
       dot.position.copy(at);
       const chosen = dot.userData.joint === this.joint;
-      dot.material.color.set(chosen ? '#4f9cf9' : '#f2b84b');
+      dot.material.color.set(chosen ? '#f28c28' : '#f2b84b');
       dot.scale.setScalar(chosen ? 1.4 : 1);
     }
     const bone = this.bone(this.joint.bone);
